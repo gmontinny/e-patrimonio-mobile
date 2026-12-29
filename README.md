@@ -221,8 +221,17 @@ adb shell settings put secure stylus_handwriting_enabled 0
 adb shell settings put secure show_ime_with_hard_keyboard 1
 ```
 
-### 4. Compose Previews (Light & Dark — Celular e Tablet)
-Abra `composeApp/src/androidMain/kotlin/br/gov/mt/saude/cuiaba/e_patrimonio/previews/ScreenPreviews.kt` e ative **Split** ou **Design** para visualizar todas as telas (incluindo Patrimônio 2-pane, Inventário Coletor e Central de Sincronização em temas Claro e Escuro).
+### 4. Compose Previews (Light & Dark — Celular e Tablet) e `Render problem` / `Out of date`
+- **Onde abrir os previews oficiais**: em projetos **Kotlin Multiplatform (KMP)** no Android Studio, os previews em `commonMain` (`org.jetbrains.compose.ui.tooling.preview.Preview`) têm suporte limitado no painel *Design/Split*. Por isso, todos os previews completos (Celular, Tablet, Claro e Escuro) das 14 telas ficam centralizados em `composeApp/src/androidMain/kotlin/br/gov/mt/saude/cuiaba/e_patrimonio/previews/ScreenPreviews.kt` usando `@Preview` nativo do Android (`androidx.compose.ui.tooling.preview.Preview`).
+- **Se aparecer `Render problem` ou `Out of date` (ou `NoSuchMethodError` no preview)**:
+  - Isso ocorre quando o **Fast Preview / Live Edit** do Android Studio mantém overlays antigos em cache (`%LOCALAPPDATA%\Temp\overlay*`) após alterações de assinatura de `@Composable` ou upgrade de Kotlin/AGP.
+  - **Solução**:
+    1. Execute **Build → Make Project** (`Ctrl + F9`) no Android Studio;
+    2. No painel de Preview, clique em **Build & Refresh** (`Ctrl + Shift + F5`);
+    3. Caso o cache da IDE persista, use **File → Invalidate Caches → Restart**.
+
+### 5. Erro `Filename too long` ao executar `git add .` no Windows
+O `.gitignore` na raiz já ignora `build/`, `.kotlin/`, `.idea/` e `.env` (evitando versionar arquivos `.dex` intermediários e segredos locais). Caso algum diretório de build tenha sido rastreado anteriormente, limpe apenas o índice com `git rm -r --cached composeApp/build .kotlin .idea` antes de commitar.
 
 ---
 

@@ -31,13 +31,15 @@ Todas as alterações relevantes feitas no projeto **e-Patrimônio (KMP — Andr
   - Mantido **zero downgrade** das versões de dependências existentes no projeto.
 
 - **Configuração de Ambiente via `.env` & Documentação de Arquitetura**:
-  - Criados `.env.example` (versionado) e `.env` (ignorado no `.gitignore`) com geração automática de `AppEnvConfig` em `commonMain` pela task `generateAppEnvConfig` em `composeApp/build.gradle.kts` (suporte a `-PenvFile`, `-PEPATRIMONIO_*` e variáveis de ambiente do SO), removendo URLs fixas de `ServerConfigRepository.kt`, `PatrimonioScreen.kt`, `TransferenciaScreen.kt` e `CommonComponents.kt`.
+  - Criados `.env.example` (versionado) e `.env` (ignorado no `.gitignore`) com geração automática de `AppEnvConfig` em `commonMain` pela task `generateAppEnvConfig` em `composeApp/build.gradle.kts` (conectada também a `prepareKotlinIdeaImport` para sincronização imediata no Android Studio, com suporte a `-PenvFile`, `-PEPATRIMONIO_*` e variáveis de ambiente do SO), removendo URLs fixas de `ServerConfigRepository.kt`, `PatrimonioScreen.kt`, `TransferenciaScreen.kt` e `CommonComponents.kt`.
   - Alinhamento com OpenAPI ao vivo do backend Docker (`imagem` em `UpdateBemRequestDto` e datas obrigatórias em `CreateInventarioRequestDto`/`EncerrarInventarioRequestDto`).
-  - Criada documentação completa de arquitetura, fluxos, diagrama ER e stack tecnológica em `docs/ARQUITETURA.md`.
+  - Atualização de toolchain para **AGP `9.5.3`**, **Kotlin `2.2.10`** e **Gradle `9.6.0`**, ajuste do `.gitignore` (`build/`, `.kotlin/`, `.idea/`, `.env`) para evitar erro `Filename too long` no Windows durante `git add .`, e remoção de hooks duplicados de `prepareKotlinIdeaImport` em `composeApp/build.gradle.kts`.
+  - Criada documentação completa de arquitetura, fluxos, diagrama ER, stack tecnológica e diagnóstico de Compose Previews KMP (`commonMain` vs `androidMain` e cache de overlays do Fast Preview) em `docs/ARQUITETURA.md` e `README.md`.
 
 ### Verificação
+- `Gradle Sync`: concluído com sucesso (`AGP 9.5.3` / `Kotlin 2.2.10` / `Gradle 9.6.0`).
 - `composeApp:compileCommonMainKotlinMetadata`: sucesso.
-- `composeApp:assembleDebug`: sucesso.
+- `composeApp:assembleDebug` e `composeApp:assembleRelease`: sucesso.
 - `composeApp:testDebugUnitTest`: `15 passed, 0 skipped, 0 failed`.
 
 ---

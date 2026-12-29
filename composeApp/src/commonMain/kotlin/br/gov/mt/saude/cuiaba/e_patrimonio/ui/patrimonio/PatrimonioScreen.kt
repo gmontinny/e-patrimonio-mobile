@@ -95,6 +95,8 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.MasterDetailLayout
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.PendingSyncChip
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.SearchModeChips
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.StatusBadge
+import br.gov.mt.saude.cuiaba.e_patrimonio.ui.theme.EPatrimonioTheme
+import org.jetbrains.compose.ui.tooling.preview.Preview
 import kotlin.math.roundToInt
 
 @Composable
@@ -1327,6 +1329,105 @@ private fun PatrimonioBaixaTab(form: PatrimonioFormState, extras: PatrimonioExtr
                     if (baixa.flag == 1) PendingSyncChip()
                 }
             }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun PatrimonioScreenPreview() {
+    val sampleEnte = Ente(1, "GOVERNO DO ESTADO DE MATO GROSSO", uf = "MT")
+    val sampleUg = UnidadeGestora(1, 1, "21101", "SECRETARIA DE ESTADO DE SAÚDE - MT")
+    val sampleSecretaria = Secretaria(1, "SECRETARIA DE ESTADO DE SAÚDE")
+    val sampleSetor = Setor(1, 1, "SUPERINTENDÊNCIA DE TECNOLOGIA DA INFORMAÇÃO")
+    val sampleLocal = Local(1, "SALA 102 - SUPORTE CENTRAL", 1, latitude = -15.5698, longitude = -56.0715)
+    val sampleGrupo = Grupo(1, "INFORMÁTICA", flag = 1)
+    val sampleSubGrupo = SubGrupo(1, 1, "COMPUTADORES", flag = 1)
+    val sampleMaterial = Material(1, 1, "NOTEBOOK", flag = 1)
+    val sampleMarca = Marca(1, "DELL", flag = 1)
+    val sampleModelo = Modelo(1, 1, "LATITUDE 5440", flag = 1)
+    val sampleFornecedor = Fornecedor(1, "TECH SOLUTIONS LTDA", "TECH SOLUTIONS")
+    val samplePatrimonio = Patrimonio(
+        idpatrimonio = "102030",
+        idmaterial = 1,
+        idmodelo = 1,
+        idlocal = 1,
+        idfornecedor = 1,
+        situacaopatrimonio = SituacaoPatrimonio.NOVO.codigo,
+        serialpatrimonio = "SN-998877",
+        statusbaixa = 0,
+        obspatrimonio = "Equipamento alocado no Centro Político Administrativo.",
+        latitude = -15.5698,
+        longitude = -56.0715,
+        flag = 1
+    )
+
+    EPatrimonioTheme {
+        Surface {
+            PatrimonioScreenContent(
+                form = PatrimonioFormState(
+                    numeroPatrimonio = "102030",
+                    numeroSerial = "SN-998877",
+                    observacao = "Equipamento em perfeito estado.",
+                    latitude = -15.5698,
+                    longitude = -56.0715,
+                    selectedEnte = sampleEnte,
+                    selectedUnidadeGestora = sampleUg,
+                    selectedSecretaria = sampleSecretaria,
+                    selectedSetor = sampleSetor,
+                    selectedLocal = sampleLocal,
+                    selectedGrupo = sampleGrupo,
+                    selectedSubGrupo = sampleSubGrupo,
+                    selectedMaterial = sampleMaterial,
+                    selectedMarca = sampleMarca,
+                    selectedModelo = sampleModelo,
+                    selectedFornecedor = sampleFornecedor,
+                    selectedSituacao = SituacaoPatrimonio.NOVO,
+                    unidadesGestoras = listOf(sampleUg),
+                    setores = listOf(sampleSetor),
+                    locais = listOf(sampleLocal),
+                    subGrupos = listOf(sampleSubGrupo),
+                    materiais = listOf(sampleMaterial),
+                    modelos = listOf(sampleModelo)
+                ),
+                entes = listOf(sampleEnte),
+                secretarias = listOf(sampleSecretaria),
+                grupos = listOf(sampleGrupo),
+                marcas = listOf(sampleMarca),
+                fornecedores = listOf(sampleFornecedor),
+                patrimonios = listOf(
+                    samplePatrimonio,
+                    Patrimonio(
+                        idpatrimonio = "102031",
+                        serialpatrimonio = "SN-445566",
+                        situacaopatrimonio = SituacaoPatrimonio.USADO.codigo,
+                        statusbaixa = 1
+                    )
+                ),
+                searchQuery = "",
+                searchByNumero = true,
+                onNumeroChanged = {},
+                onSerialChanged = {},
+                onObservacaoChanged = {},
+                onSecretariaSelected = {},
+                onSetorSelected = {},
+                onLocalSelected = {},
+                onGrupoSelected = {},
+                onSubGrupoSelected = {},
+                onMaterialSelected = {},
+                onMarcaSelected = {},
+                onModeloSelected = {},
+                onFornecedorSelected = {},
+                onSituacaoSelected = {},
+                onSalvar = {},
+                onLimpar = {},
+                onSelecionarPatrimonio = {},
+                onDeletarPatrimonio = {},
+                onSearchQueryChange = {},
+                onSearchByNumeroChange = {},
+                onOpenScannerForForm = {},
+                onOpenScannerForSearch = {}
+            )
         }
     }
 }

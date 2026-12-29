@@ -75,13 +75,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Fornecedor
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Grupo
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.InventarioAnual
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.InventarioItem
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Local
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Marca
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Material
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Modelo
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Patrimonio
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Secretaria
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Setor
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.SubGrupo
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.UnidadeGestora
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.repository.PatrimonioDetalhado
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ResultadoInventario
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoPatrimonio
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformGpsCaptureButton
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformPhotoCaptureDialog
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.decodeBase64ImageBitmap
@@ -94,6 +105,8 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.PatrimonioDetailCard
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.PendingSyncChip
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.StatusBadge
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.calculateWindowSizeClass
+import br.gov.mt.saude.cuiaba.e_patrimonio.ui.theme.EPatrimonioTheme
+import org.jetbrains.compose.ui.tooling.preview.Preview
 import kotlin.math.roundToInt
 
 @Composable
@@ -1026,4 +1039,96 @@ private fun NovaCampanhaDialog(
             }
         }
     )
+}
+
+@Preview
+@Composable
+private fun InventarioScreenPreview() {
+    val sampleUg = UnidadeGestora(1, 1, "21101", "SECRETARIA DE ESTADO DE SAÚDE - MT")
+    val samplePatrimonio = Patrimonio(
+        idpatrimonio = "102030",
+        idmaterial = 1,
+        idmodelo = 1,
+        idlocal = 1,
+        idfornecedor = 1,
+        situacaopatrimonio = SituacaoPatrimonio.NOVO.codigo,
+        serialpatrimonio = "SN-998877",
+        statusbaixa = 0,
+        obspatrimonio = "Equipamento alocado no Centro Político Administrativo.",
+        latitude = -15.5698,
+        longitude = -56.0715,
+        flag = 1
+    )
+    val sampleDetalhe = PatrimonioDetalhado(
+        patrimonio = samplePatrimonio,
+        unidadeGestora = sampleUg,
+        secretaria = Secretaria(1, "SECRETARIA DE ESTADO DE SAÚDE"),
+        setor = Setor(1, 1, "SUPERINTENDÊNCIA DE TECNOLOGIA DA INFORMAÇÃO"),
+        local = Local(1, "SALA 102 - SUPORTE CENTRAL", 1, latitude = -15.5698, longitude = -56.0715),
+        grupo = Grupo(1, "INFORMÁTICA", flag = 1),
+        subGrupo = SubGrupo(1, 1, "COMPUTADORES", flag = 1),
+        material = Material(1, 1, "NOTEBOOK", flag = 1),
+        marca = Marca(1, "DELL", flag = 1),
+        modelo = Modelo(1, 1, "LATITUDE 5440", flag = 1),
+        fornecedor = Fornecedor(1, "TECH SOLUTIONS LTDA", "TECH SOLUTIONS")
+    )
+    val sampleInventario = InventarioAnual(
+        id = 1,
+        unidadeGestoraId = 1,
+        exercicio = 2026,
+        numeroPortaria = "PORT-SEPLAG-012/2026",
+        situacao = "EM_ANDAMENTO",
+        dataInicio = "2026-10-01",
+        flag = 1
+    )
+
+    EPatrimonioTheme {
+        Surface {
+            InventarioScreenContent(
+                inventarios = listOf(sampleInventario),
+                unidadesGestoras = listOf(sampleUg),
+                patrimonios = listOf(
+                    samplePatrimonio,
+                    Patrimonio(idpatrimonio = "102045", serialpatrimonio = "SN-776655", idlocal = 1)
+                ),
+                selectedInventario = sampleInventario,
+                itens = listOf(
+                    InventarioItem(
+                        id = 1,
+                        inventarioId = 1,
+                        bemId = "102030",
+                        resultado = "ENCONTRADO",
+                        observacao = "Etiqueta íntegra",
+                        latitude = -15.5698,
+                        longitude = -56.0715,
+                        registradoEm = "2026-10-10 09:45:00",
+                        flag = 1
+                    )
+                ),
+                coletor = ColetorUiState(
+                    codigoInput = "102030",
+                    patrimonioLido = sampleDetalhe,
+                    latitude = -15.5698,
+                    longitude = -56.0715
+                ),
+                onSelecionarCampanha = {},
+                onCriarCampanha = { _, _, _ -> },
+                onIniciarCampanha = {},
+                onEncerrarCampanha = {},
+                onCodigoChange = {},
+                onProcessarCodigo = {},
+                onResultadoSelected = {},
+                onObservacaoChange = {},
+                onRegistroAutomaticoChange = {},
+                onFiltroResultadoChange = {},
+                onCoordenadaCapturada = {},
+                onFotoCapturada = {},
+                onRemoverFoto = {},
+                onRegistrarConferencia = {},
+                onLimparLeitura = {},
+                onMarcarNaoLocalizadoRapido = {},
+                onOpenScanner = {}
+            )
+        }
+    }
 }

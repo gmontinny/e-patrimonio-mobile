@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -47,8 +48,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Baixa
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Fornecedor
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Grupo
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Local
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Marca
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Material
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Modelo
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Patrimonio
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Secretaria
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Setor
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.SubGrupo
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.UnidadeGestora
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.repository.PatrimonioDetalhado
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ModalidadeBaixa
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoPatrimonio
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.ConfirmActionDialog
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.DropdownSelector
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.EmptyListState
@@ -56,6 +69,8 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.PatrimonioDetailCard
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.PendingSyncChip
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.SearchModeChips
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.StatusBadge
+import br.gov.mt.saude.cuiaba.e_patrimonio.ui.theme.EPatrimonioTheme
+import org.jetbrains.compose.ui.tooling.preview.Preview
 
 @Composable
 fun BaixaScreen(
@@ -400,6 +415,73 @@ fun BaixaScreenContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun BaixaScreenPreview() {
+    val sampleDetalhe = PatrimonioDetalhado(
+        patrimonio = Patrimonio(
+            idpatrimonio = "102030",
+            idmaterial = 1,
+            idmodelo = 1,
+            idlocal = 1,
+            idfornecedor = 1,
+            situacaopatrimonio = SituacaoPatrimonio.NOVO.codigo,
+            serialpatrimonio = "SN-998877",
+            statusbaixa = 0,
+            obspatrimonio = "Equipamento alocado no Centro Político Administrativo.",
+            flag = 1
+        ),
+        unidadeGestora = UnidadeGestora(1, 1, "21101", "SECRETARIA DE ESTADO DE SAÚDE - MT"),
+        secretaria = Secretaria(1, "SECRETARIA DE ESTADO DE SAÚDE"),
+        setor = Setor(1, 1, "SUPERINTENDÊNCIA DE TECNOLOGIA DA INFORMAÇÃO"),
+        local = Local(1, "SALA 102 - SUPORTE CENTRAL", 1),
+        grupo = Grupo(1, "INFORMÁTICA", flag = 1),
+        subGrupo = SubGrupo(1, 1, "COMPUTADORES", flag = 1),
+        material = Material(1, 1, "NOTEBOOK", flag = 1),
+        marca = Marca(1, "DELL", flag = 1),
+        modelo = Modelo(1, 1, "LATITUDE 5440", flag = 1),
+        fornecedor = Fornecedor(1, "TECH SOLUTIONS LTDA", "TECH SOLUTIONS")
+    )
+
+    EPatrimonioTheme {
+        Surface {
+            BaixaScreenContent(
+                buscaNumero = "102030",
+                buscaSerial = "",
+                patrimonioEncontrado = sampleDetalhe,
+                pesquisaQuery = "",
+                pesquisaPorNumero = true,
+                baixas = listOf(
+                    Baixa(
+                        idbaixa = 1,
+                        databaixa = "2026-12-13",
+                        horabaixa = "10:15:00",
+                        usuarioId = "user-uuid-1",
+                        idpatrimonio = "102030",
+                        modalidade = ModalidadeBaixa.INUTILIZACAO.name,
+                        processoAdministrativo = "SES-PRO-2026/00412",
+                        laudoAta = "Equipamento com placa-mãe danificada sem reparo viável.",
+                        flag = 1
+                    )
+                ),
+                onBuscaNumeroChange = {},
+                onBuscaSerialChange = {},
+                onBuscarPatrimonio = {},
+                onLimpar = {},
+                onConfirmarBaixa = {},
+                onDeletarBaixa = {},
+                onPesquisaQueryChange = {},
+                onPesquisaPorNumeroChange = {},
+                onOpenScanner = {},
+                modalidade = ModalidadeBaixa.INUTILIZACAO,
+                processoAdministrativo = "SES-PRO-2026/00412",
+                laudoAta = "Equipamento com placa-mãe danificada sem reparo viável.",
+                valorContabilInput = "2450.00"
+            )
         }
     }
 }

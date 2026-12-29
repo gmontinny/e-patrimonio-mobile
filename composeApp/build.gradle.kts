@@ -82,6 +82,10 @@ val generateAppEnvConfig by tasks.registering {
     }
 }
 
+tasks.matching { it.name == "prepareKotlinIdeaImport" }.configureEach {
+    dependsOn(generateAppEnvConfig)
+}
+
 kotlin {
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")

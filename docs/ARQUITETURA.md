@@ -64,8 +64,8 @@ Todas as versões são centralizadas em [`gradle/libs.versions.toml`](../gradle/
 
 | Camada | Tecnologia | Versão | Papel na Arquitetura |
 | --- | --- | --- | --- |
-| Linguagem & KMP | Kotlin Multiplatform | `2.1.10` | Compartilhamento de código entre Android (`JVM 17`) e iOS (`iosX64`, `iosArm64`, `iosSimulatorArm64`) |
-| Build Android | Android Gradle Plugin (AGP) | `8.13.2` | Compilação Android (`minSdk = 24`, `compileSdk/targetSdk = 35`), R8 minify/shrink em release |
+| Linguagem & KMP | Kotlin Multiplatform | `2.2.10` | Compartilhamento de código entre Android (`JVM 17`) e iOS (`iosX64`, `iosArm64`, `iosSimulatorArm64`) |
+| Build Android | Android Gradle Plugin (AGP) / Gradle | `9.5.3` / `9.6.0` | Compilação Android (`minSdk = 24`, `compileSdk/targetSdk = 35`), R8 minify/shrink em release |
 | UI Declarativa | Compose Multiplatform + Material 3 | `1.7.3` | Interface responsiva Light/Dark com tema institucional do Governo de MT |
 | Navegação & Estado | JetBrains Navigation & Lifecycle ViewModel Compose | `2.8.0-alpha10` / `2.8.4` | Rotas tipadas, escopo de ViewModels e reatividade via `StateFlow` |
 | Concorrência | Kotlinx Coroutines | `1.10.1` | I/O assíncrono (`Dispatchers.IO`), sincronização e `Mutex` para rotação de JWT |
@@ -76,7 +76,7 @@ Todas as versões são centralizadas em [`gradle/libs.versions.toml`](../gradle/
 | Leitor & Câmera | CameraX + ML Kit Barcode Scanning | `1.4.1` / `17.3.0` | Scanner de código de barras/QR em tempo real e captura fotográfica JPEG `<= 2 MB` |
 | Localização | Google Play Services Location | `21.3.0` | Captura GPS de alta precisão (`FusedLocationProviderClient`) com fallback `LocationManager` |
 | Mapas Vetoriais | MapLibre Native Android SDK | `13.8.1` | Renderização de vector tiles locais **Martin** (`mato-grosso.pmtiles`), GeoJSON, rotas e cache offline |
-| Testes | `kotlin.test` + JUnit | `2.1.10` / `4.13.2` | Testes unitários multiplataforma em `commonTest` |
+| Testes | `kotlin.test` + JUnit | `2.2.10` / `4.13.2` | Testes unitários multiplataforma em `commonTest` |
 
 ---
 
@@ -301,3 +301,22 @@ O código gerado (`AppEnvConfig`) alimenta `ServerConfigRepository` como valor p
   - `debug` (`composeApp/src/debug/res/xml/network_security_config.xml`): `cleartextTrafficPermitted="true"` para desenvolvimento com Docker/emulador (`10.0.2.2`) e LAN.
 - **Minificação e Ofuscação**:
   - `isMinifyEnabled = true` e `isShrinkResources = true` ativos no `buildType("release")`, com regras específicas em [`composeApp/proguard-rules.pro`](../composeApp/proguard-rules.pro) para `kotlinx.serialization` (`data.model` e `data.remote`), Ktor e SQLDelight.
+
+---
+
+## 11. Estratégia de Compose Previews em KMP (`commonMain` vs `androidMain`)
+
+### Separação de Responsabilidades
+- **Telas *stateless* em `commonMain`**: cada tela expõe um composable `*Content(...)` desacoplado de `ViewModel` e de dependências de plataforma, permitindo reutilização em testes e previews.
+- **Catálogo oficial de Previews em `androidMain`**: todos os previews completos (Celular `PIXEL_7`, Tablet `PIXEL_TABLET`, tema Claro e Escuro) ficam centralizados em [`composeApp/src/androidMain/kotlin/br/gov/mt/saude/cuiaba/e_patrimonio/previews/ScreenPreviews.kt`](../composeApp/src/androidMain/kotlin/br/gov/mt/saude/cuiaba/e_patrimonio/previews/ScreenPreviews.kt), utilizando a anotação nativa `androidx.compose.ui.tooling.preview.Preview`.
+- **Por que evitar depender apenas de `@Preview` em `commonMain`**: no Android Studio, o source set `commonMain` (que usa `org.jetbrains.compose.ui.tooling.preview.Preview`) é mapeado como um módulo separado do artefato Android principal, o que frequentemente impede a renderização direta no painel *Design/Split* do LayoutLib.
+
+### Diagnóstico de `Render problem` / `Out of date` no Android Studio
+Após refatorações de assinaturas de composables ou upgrades de toolchain (ex.: AGP `8.x → 9.5.3` / Kotlin `2.1.x → 2.2.10`), o painel de Preview pode exibir `Out of date` e falhar com `Render problem` (`java.lang.NoSuchMethodError` em métodos de telas como `PendingSyncChip`, `HomeScreen`, `PatrimonioScreenContent`, `BaixaScreenContent` ou `TransferenciaScreenContent`), mesmo quando o build Gradle (`:composeApp:assembleDebug`) está 100% verde.
+
+- **Causa raiz**: o *Fast Preview / Live Edit* do Android Studio mantém overlays compilados em cache temporário (`%LOCALAPPDATA%\Temp\overlay*` no Windows) sobrepondo o bytecode atualizado de `composeApp/build/tmp/kotlin-classes/debug/`. Builds disparados externamente não invalidam esses overlays em memória.
+- **Procedimento padrão de recuperação**:
+  1. Executar **Build → Make Project** (`Ctrl + F9`) diretamente no Android Studio;
+  2. Clicar em **Build & Refresh** (`Ctrl + Shift + F5`) na barra do painel de Preview;
+  3. Abrir [`ScreenPreviews.kt`](../composeApp/src/androidMain/kotlin/br/gov/mt/saude/cuiaba/e_patrimonio/previews/ScreenPreviews.kt) no modo **Split/Design**;
+  4. Se o overlay antigo ainda permanecer carregado na sessão, executar **File → Invalidate Caches → Restart**.
