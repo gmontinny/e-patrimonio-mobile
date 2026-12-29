@@ -1,0 +1,834 @@
+-- ===================== USUARIO (SEM SENHA EM TEXTO PURO, UUID) =====================
+CREATE TABLE usuario (
+    idusuario TEXT NOT NULL PRIMARY KEY,
+    nomusuario TEXT NOT NULL,
+    cpfusuario TEXT NOT NULL,
+    emailusuario TEXT NOT NULL,
+    imagemusuario TEXT,
+    statususuario INTEGER NOT NULL DEFAULT 1,
+    tipousuario INTEGER NOT NULL DEFAULT 1,
+    datausuario TEXT NOT NULL DEFAULT '',
+    role_id TEXT,
+    role_nome TEXT,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+upsertUsuario:
+INSERT OR REPLACE INTO usuario(idusuario, nomusuario, cpfusuario, emailusuario, imagemusuario, statususuario, tipousuario, datausuario, role_id, role_nome, version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAllUsuarios:
+DELETE FROM usuario;
+
+selectCurrentUsuario:
+SELECT * FROM usuario LIMIT 1;
+
+-- ===================== PERMISSAO USUARIO (RBAC) =====================
+CREATE TABLE permissao_usuario (
+    recurso_nome TEXT NOT NULL PRIMARY KEY,
+    recurso_id INTEGER NOT NULL DEFAULT 0,
+    inserir INTEGER NOT NULL DEFAULT 0,
+    consultar INTEGER NOT NULL DEFAULT 0,
+    alterar INTEGER NOT NULL DEFAULT 0,
+    excluir INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+upsertPermissaoUsuario:
+INSERT OR REPLACE INTO permissao_usuario(recurso_nome, recurso_id, inserir, consultar, alterar, excluir, version)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+deleteAllPermissoesUsuario:
+DELETE FROM permissao_usuario;
+
+selectAllPermissoesUsuario:
+SELECT * FROM permissao_usuario ORDER BY recurso_nome;
+
+-- ===================== ENTE (MULTI-ENTE / MULTI-UF) =====================
+CREATE TABLE ente (
+    idente INTEGER NOT NULL PRIMARY KEY,
+    nome TEXT NOT NULL,
+    uf TEXT NOT NULL DEFAULT 'MT',
+    codigo_ibge TEXT,
+    esfera TEXT NOT NULL DEFAULT 'ESTADUAL',
+    cnpj TEXT,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceEnte:
+INSERT OR REPLACE INTO ente(idente, nome, uf, codigo_ibge, esfera, cnpj, version)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+deleteAllEntes:
+DELETE FROM ente;
+
+selectAllEntes:
+SELECT * FROM ente ORDER BY nome;
+
+selectEnteById:
+SELECT * FROM ente WHERE idente = ? LIMIT 1;
+
+-- ===================== UNIDADE GESTORA =====================
+CREATE TABLE unidade_gestora (
+    idug INTEGER NOT NULL PRIMARY KEY,
+    idente INTEGER NOT NULL,
+    codigo TEXT NOT NULL,
+    nome TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceUnidadeGestora:
+INSERT OR REPLACE INTO unidade_gestora(idug, idente, codigo, nome, version)
+VALUES (?, ?, ?, ?, ?);
+
+deleteAllUnidadesGestoras:
+DELETE FROM unidade_gestora;
+
+selectAllUnidadesGestoras:
+SELECT * FROM unidade_gestora ORDER BY codigo, nome;
+
+selectUnidadesGestorasByEnte:
+SELECT * FROM unidade_gestora WHERE idente = ? ORDER BY codigo, nome;
+
+selectUnidadeGestoraById:
+SELECT * FROM unidade_gestora WHERE idug = ? LIMIT 1;
+
+-- ===================== GRUPO =====================
+CREATE TABLE grupo (
+    idgrupo INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    descgrupo TEXT NOT NULL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceGrupo:
+INSERT OR REPLACE INTO grupo(idgrupo, descgrupo, flag, version) VALUES (?, ?, ?, ?);
+
+insertNewGrupo:
+INSERT INTO grupo(descgrupo, flag, version) VALUES (?, ?, 0);
+
+updateGrupo:
+UPDATE grupo SET descgrupo = ?, flag = ? WHERE idgrupo = ?;
+
+deleteGrupo:
+DELETE FROM grupo WHERE idgrupo = ?;
+
+deleteSyncedGrupos:
+DELETE FROM grupo WHERE flag = 0;
+
+deleteAllGrupos:
+DELETE FROM grupo;
+
+selectAllGrupos:
+SELECT * FROM grupo ORDER BY descgrupo;
+
+selectGrupoById:
+SELECT * FROM grupo WHERE idgrupo = ? LIMIT 1;
+
+searchGruposByDesc:
+SELECT * FROM grupo WHERE UPPER(descgrupo) LIKE UPPER('%' || :termo || '%') ORDER BY descgrupo;
+
+selectPendingGrupos:
+SELECT * FROM grupo WHERE flag = 1 ORDER BY descgrupo;
+
+countPendingGrupos:
+SELECT COUNT(*) FROM grupo WHERE flag = 1;
+
+markGrupoSynced:
+UPDATE grupo SET flag = 0, version = ? WHERE idgrupo = ?;
+
+-- ===================== SUBGRUPO =====================
+CREATE TABLE subgrupo (
+    idsubgrupo INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    idgrupo INTEGER NOT NULL,
+    descsubgrupo TEXT NOT NULL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceSubGrupo:
+INSERT OR REPLACE INTO subgrupo(idsubgrupo, idgrupo, descsubgrupo, flag, version) VALUES (?, ?, ?, ?, ?);
+
+insertNewSubGrupo:
+INSERT INTO subgrupo(idgrupo, descsubgrupo, flag, version) VALUES (?, ?, ?, 0);
+
+updateSubGrupo:
+UPDATE subgrupo SET idgrupo = ?, descsubgrupo = ?, flag = ? WHERE idsubgrupo = ?;
+
+deleteSubGrupo:
+DELETE FROM subgrupo WHERE idsubgrupo = ?;
+
+deleteSyncedSubGrupos:
+DELETE FROM subgrupo WHERE flag = 0;
+
+deleteAllSubGrupos:
+DELETE FROM subgrupo;
+
+selectAllSubGrupos:
+SELECT * FROM subgrupo ORDER BY descsubgrupo;
+
+selectSubGrupoById:
+SELECT * FROM subgrupo WHERE idsubgrupo = ? LIMIT 1;
+
+selectSubGruposByGrupo:
+SELECT * FROM subgrupo WHERE idgrupo = ? ORDER BY descsubgrupo;
+
+searchSubGruposByDesc:
+SELECT * FROM subgrupo WHERE UPPER(descsubgrupo) LIKE UPPER('%' || :termo || '%') ORDER BY descsubgrupo;
+
+selectPendingSubGrupos:
+SELECT * FROM subgrupo WHERE flag = 1 ORDER BY descsubgrupo;
+
+countPendingSubGrupos:
+SELECT COUNT(*) FROM subgrupo WHERE flag = 1;
+
+markSubGrupoSynced:
+UPDATE subgrupo SET flag = 0, version = ? WHERE idsubgrupo = ?;
+
+-- ===================== MATERIAL =====================
+CREATE TABLE material (
+    idmaterial INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    idsubgrupo INTEGER NOT NULL,
+    descmaterial TEXT NOT NULL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceMaterial:
+INSERT OR REPLACE INTO material(idmaterial, idsubgrupo, descmaterial, flag, version) VALUES (?, ?, ?, ?, ?);
+
+insertNewMaterial:
+INSERT INTO material(idsubgrupo, descmaterial, flag, version) VALUES (?, ?, ?, 0);
+
+updateMaterial:
+UPDATE material SET idsubgrupo = ?, descmaterial = ?, flag = ? WHERE idmaterial = ?;
+
+deleteMaterial:
+DELETE FROM material WHERE idmaterial = ?;
+
+deleteSyncedMateriais:
+DELETE FROM material WHERE flag = 0;
+
+deleteAllMateriais:
+DELETE FROM material;
+
+selectAllMateriais:
+SELECT * FROM material ORDER BY descmaterial;
+
+selectMaterialById:
+SELECT * FROM material WHERE idmaterial = ? LIMIT 1;
+
+selectMateriaisBySubGrupo:
+SELECT * FROM material WHERE idsubgrupo = ? ORDER BY descmaterial;
+
+searchMateriaisByDesc:
+SELECT * FROM material WHERE UPPER(descmaterial) LIKE UPPER('%' || :termo || '%') ORDER BY descmaterial;
+
+selectPendingMateriais:
+SELECT * FROM material WHERE flag = 1 ORDER BY descmaterial;
+
+countPendingMateriais:
+SELECT COUNT(*) FROM material WHERE flag = 1;
+
+markMaterialSynced:
+UPDATE material SET flag = 0, version = ? WHERE idmaterial = ?;
+
+-- ===================== MARCA =====================
+CREATE TABLE marca (
+    idmarca INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    descmarca TEXT NOT NULL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceMarca:
+INSERT OR REPLACE INTO marca(idmarca, descmarca, flag, version) VALUES (?, ?, ?, ?);
+
+insertNewMarca:
+INSERT INTO marca(descmarca, flag, version) VALUES (?, ?, 0);
+
+updateMarca:
+UPDATE marca SET descmarca = ?, flag = ? WHERE idmarca = ?;
+
+deleteMarca:
+DELETE FROM marca WHERE idmarca = ?;
+
+deleteSyncedMarcas:
+DELETE FROM marca WHERE flag = 0;
+
+deleteAllMarcas:
+DELETE FROM marca;
+
+selectAllMarcas:
+SELECT * FROM marca ORDER BY descmarca;
+
+selectMarcaById:
+SELECT * FROM marca WHERE idmarca = ? LIMIT 1;
+
+searchMarcasByDesc:
+SELECT * FROM marca WHERE UPPER(descmarca) LIKE UPPER('%' || :termo || '%') ORDER BY descmarca;
+
+selectPendingMarcas:
+SELECT * FROM marca WHERE flag = 1 ORDER BY descmarca;
+
+countPendingMarcas:
+SELECT COUNT(*) FROM marca WHERE flag = 1;
+
+markMarcaSynced:
+UPDATE marca SET flag = 0, version = ? WHERE idmarca = ?;
+
+-- ===================== MODELO =====================
+CREATE TABLE modelo (
+    idmodelo INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    idmarca INTEGER NOT NULL,
+    descmodelo TEXT NOT NULL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceModelo:
+INSERT OR REPLACE INTO modelo(idmodelo, idmarca, descmodelo, flag, version) VALUES (?, ?, ?, ?, ?);
+
+insertNewModelo:
+INSERT INTO modelo(idmarca, descmodelo, flag, version) VALUES (?, ?, ?, 0);
+
+updateModelo:
+UPDATE modelo SET idmarca = ?, descmodelo = ?, flag = ? WHERE idmodelo = ?;
+
+deleteModelo:
+DELETE FROM modelo WHERE idmodelo = ?;
+
+deleteSyncedModelos:
+DELETE FROM modelo WHERE flag = 0;
+
+deleteAllModelos:
+DELETE FROM modelo;
+
+selectAllModelos:
+SELECT * FROM modelo ORDER BY descmodelo;
+
+selectModeloById:
+SELECT * FROM modelo WHERE idmodelo = ? LIMIT 1;
+
+selectModelosByMarca:
+SELECT * FROM modelo WHERE idmarca = ? ORDER BY descmodelo;
+
+searchModelosByDesc:
+SELECT * FROM modelo WHERE UPPER(descmodelo) LIKE UPPER('%' || :termo || '%') ORDER BY descmodelo;
+
+selectPendingModelos:
+SELECT * FROM modelo WHERE flag = 1 ORDER BY descmodelo;
+
+countPendingModelos:
+SELECT COUNT(*) FROM modelo WHERE flag = 1;
+
+markModeloSynced:
+UPDATE modelo SET flag = 0, version = ? WHERE idmodelo = ?;
+
+-- ===================== SECRETARIA =====================
+CREATE TABLE secretaria (
+    idsecretaria INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    nomsecretaria TEXT NOT NULL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceSecretaria:
+INSERT OR REPLACE INTO secretaria(idsecretaria, nomsecretaria, flag, version) VALUES (?, ?, ?, ?);
+
+deleteSyncedSecretarias:
+DELETE FROM secretaria WHERE flag = 0;
+
+deleteAllSecretarias:
+DELETE FROM secretaria;
+
+selectAllSecretarias:
+SELECT * FROM secretaria ORDER BY nomsecretaria;
+
+selectSecretariaById:
+SELECT * FROM secretaria WHERE idsecretaria = ? LIMIT 1;
+
+-- ===================== SETOR =====================
+CREATE TABLE setor (
+    idsetor INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    idsecretaria INTEGER NOT NULL,
+    nomsetor TEXT NOT NULL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceSetor:
+INSERT OR REPLACE INTO setor(idsetor, idsecretaria, nomsetor, flag, version) VALUES (?, ?, ?, ?, ?);
+
+deleteSyncedSetores:
+DELETE FROM setor WHERE flag = 0;
+
+deleteAllSetores:
+DELETE FROM setor;
+
+selectAllSetores:
+SELECT * FROM setor ORDER BY nomsetor;
+
+selectSetoresBySecretaria:
+SELECT * FROM setor WHERE idsecretaria = ? ORDER BY nomsetor;
+
+selectSetorById:
+SELECT * FROM setor WHERE idsetor = ? LIMIT 1;
+
+-- ===================== LOCAL (COM COORDENADAS SRID 4326) =====================
+CREATE TABLE local (
+    idlocal INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    desclocal TEXT NOT NULL,
+    idsetor INTEGER NOT NULL,
+    latitude REAL,
+    longitude REAL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceLocal:
+INSERT OR REPLACE INTO local(idlocal, desclocal, idsetor, latitude, longitude, flag, version) VALUES (?, ?, ?, ?, ?, ?, ?);
+
+updateLocalCoordenada:
+UPDATE local SET latitude = ?, longitude = ?, flag = ? WHERE idlocal = ?;
+
+markLocalSynced:
+UPDATE local SET flag = 0, version = ? WHERE idlocal = ?;
+
+deleteSyncedLocais:
+DELETE FROM local WHERE flag = 0;
+
+deleteAllLocais:
+DELETE FROM local;
+
+selectAllLocais:
+SELECT * FROM local ORDER BY desclocal;
+
+selectLocaisBySetor:
+SELECT * FROM local WHERE idsetor = ? ORDER BY desclocal;
+
+selectLocalById:
+SELECT * FROM local WHERE idlocal = ? LIMIT 1;
+
+selectPendingLocais:
+SELECT * FROM local WHERE flag = 1 ORDER BY desclocal;
+
+-- ===================== FORNECEDOR =====================
+CREATE TABLE fornecedor (
+    idfornecedor INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    razaosocial TEXT NOT NULL,
+    nomefantasia TEXT NOT NULL,
+    cnpjfornecedor TEXT NOT NULL UNIQUE,
+    enderecofornecedor TEXT NOT NULL,
+    bairrofornecedor TEXT NOT NULL,
+    emailfornecedor TEXT NOT NULL,
+    telefonefornecedor TEXT,
+    celularfornecedor TEXT,
+    contatofornecedor TEXT,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceFornecedor:
+INSERT OR REPLACE INTO fornecedor(idfornecedor, razaosocial, nomefantasia, cnpjfornecedor, enderecofornecedor, bairrofornecedor, emailfornecedor, telefonefornecedor, celularfornecedor, contatofornecedor, flag, version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteSyncedFornecedores:
+DELETE FROM fornecedor WHERE flag = 0;
+
+deleteAllFornecedores:
+DELETE FROM fornecedor;
+
+selectAllFornecedores:
+SELECT * FROM fornecedor ORDER BY razaosocial;
+
+selectFornecedorById:
+SELECT * FROM fornecedor WHERE idfornecedor = ? LIMIT 1;
+
+-- ===================== PATRIMONIO (COM GPS, FOTO, CAMPOS PUBLICOS FASE 8, VERSION) =====================
+CREATE TABLE patrimonio (
+    idpatrimonio TEXT NOT NULL PRIMARY KEY,
+    idmaterial INTEGER NOT NULL,
+    idmodelo INTEGER NOT NULL,
+    idlocal INTEGER NOT NULL,
+    idfornecedor INTEGER NOT NULL,
+    numeroarquivo INTEGER NOT NULL DEFAULT 0,
+    situacaopatrimonio INTEGER NOT NULL,
+    serialpatrimonio TEXT,
+    statusbaixa INTEGER NOT NULL DEFAULT 0,
+    obspatrimonio TEXT,
+    imagem TEXT,
+    latitude REAL,
+    longitude REAL,
+    situacao_api TEXT NOT NULL DEFAULT 'ATIVO',
+    ente_id INTEGER,
+    unidade_gestora_id INTEGER,
+    conta_pcasp TEXT,
+    tipo_incorporacao TEXT,
+    data_aquisicao TEXT,
+    numero_empenho TEXT,
+    nota_fiscal TEXT,
+    estado_conservacao TEXT,
+    classificacao_inservibilidade TEXT,
+    depreciavel INTEGER NOT NULL DEFAULT 1,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplacePatrimonio:
+INSERT OR REPLACE INTO patrimonio(
+    idpatrimonio, idmaterial, idmodelo, idlocal, idfornecedor, numeroarquivo,
+    situacaopatrimonio, serialpatrimonio, statusbaixa, obspatrimonio, imagem,
+    latitude, longitude, situacao_api, ente_id, unidade_gestora_id, conta_pcasp,
+    tipo_incorporacao, data_aquisicao, numero_empenho, nota_fiscal,
+    estado_conservacao, classificacao_inservibilidade, depreciavel, flag, version
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deletePatrimonio:
+DELETE FROM patrimonio WHERE idpatrimonio = ?;
+
+deleteSyncedPatrimonios:
+DELETE FROM patrimonio WHERE flag = 0;
+
+deleteAllPatrimonios:
+DELETE FROM patrimonio;
+
+selectAllPatrimonios:
+SELECT * FROM patrimonio ORDER BY idpatrimonio;
+
+selectPatrimonioById:
+SELECT * FROM patrimonio WHERE idpatrimonio = ? LIMIT 1;
+
+selectPatrimonioByIdOrSerial:
+SELECT * FROM patrimonio
+WHERE (:numero != '' AND idpatrimonio = :numero)
+   OR (:serial != '' AND UPPER(COALESCE(serialpatrimonio, '')) = UPPER(:serial))
+LIMIT 1;
+
+searchPatrimoniosFiltered:
+SELECT * FROM patrimonio
+WHERE (:porNumero = 1 AND idpatrimonio LIKE '%' || :termo || '%')
+   OR (:porNumero = 0 AND UPPER(COALESCE(serialpatrimonio, '')) LIKE UPPER('%' || :termo || '%'))
+ORDER BY idpatrimonio;
+
+selectPendingPatrimonios:
+SELECT * FROM patrimonio WHERE flag = 1 ORDER BY idpatrimonio;
+
+countPendingPatrimonios:
+SELECT COUNT(*) FROM patrimonio WHERE flag = 1;
+
+updatePatrimonioStatusBaixa:
+UPDATE patrimonio SET statusbaixa = ?, flag = ? WHERE idpatrimonio = ?;
+
+updatePatrimonioStatusBaixaOnly:
+UPDATE patrimonio SET statusbaixa = ? WHERE idpatrimonio = ?;
+
+updatePatrimonioLocal:
+UPDATE patrimonio SET idlocal = ?, flag = ? WHERE idpatrimonio = ?;
+
+updatePatrimonioFlag:
+UPDATE patrimonio SET flag = ? WHERE idpatrimonio = ?;
+
+markPatrimonioSynced:
+UPDATE patrimonio SET flag = 0, version = ? WHERE idpatrimonio = ?;
+
+-- ===================== BAIXA (FORMALIZADA) =====================
+CREATE TABLE baixa (
+    idbaixa INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    databaixa TEXT NOT NULL,
+    horabaixa TEXT NOT NULL,
+    usuario_id TEXT NOT NULL DEFAULT '',
+    idpatrimonio TEXT NOT NULL,
+    modalidade TEXT NOT NULL DEFAULT 'INUTILIZACAO',
+    processo_administrativo TEXT NOT NULL DEFAULT '',
+    laudo_ata TEXT,
+    valor_contabil_baixado REAL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceBaixa:
+INSERT OR REPLACE INTO baixa(idbaixa, databaixa, horabaixa, usuario_id, idpatrimonio, modalidade, processo_administrativo, laudo_ata, valor_contabil_baixado, flag, version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertNewBaixa:
+INSERT INTO baixa(databaixa, horabaixa, usuario_id, idpatrimonio, modalidade, processo_administrativo, laudo_ata, valor_contabil_baixado, flag, version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0);
+
+deleteBaixa:
+DELETE FROM baixa WHERE idbaixa = ?;
+
+deleteSyncedBaixas:
+DELETE FROM baixa WHERE flag = 0;
+
+deleteAllBaixas:
+DELETE FROM baixa;
+
+selectAllBaixas:
+SELECT * FROM baixa ORDER BY idbaixa DESC;
+
+selectBaixaByPatrimonio:
+SELECT * FROM baixa WHERE idpatrimonio = ? LIMIT 1;
+
+selectBaixaBySerial:
+SELECT b.* FROM baixa b
+INNER JOIN patrimonio p ON p.idpatrimonio = b.idpatrimonio
+WHERE UPPER(COALESCE(p.serialpatrimonio, '')) = UPPER(:serial)
+LIMIT 1;
+
+searchBaixasFiltered:
+SELECT b.* FROM baixa b
+LEFT JOIN patrimonio p ON p.idpatrimonio = b.idpatrimonio
+WHERE (:porNumero = 1 AND b.idpatrimonio LIKE '%' || :termo || '%')
+   OR (:porNumero = 0 AND UPPER(COALESCE(p.serialpatrimonio, '')) LIKE UPPER('%' || :termo || '%'))
+ORDER BY b.idbaixa DESC;
+
+selectPendingBaixas:
+SELECT * FROM baixa WHERE flag = 1 ORDER BY idbaixa;
+
+countPendingBaixas:
+SELECT COUNT(*) FROM baixa WHERE flag = 1;
+
+markBaixaSynced:
+UPDATE baixa SET flag = 0, version = ? WHERE idbaixa = ?;
+
+-- ===================== TRANSFERENCIA (COM EM_TRANSITO, MOTIVO E GPS) =====================
+CREATE TABLE transferencia (
+    idtransferencia INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    idsetororigem INTEGER NOT NULL DEFAULT 0,
+    idsetordestino INTEGER NOT NULL DEFAULT 0,
+    local_origem_id INTEGER NOT NULL DEFAULT 0,
+    local_destino_id INTEGER NOT NULL DEFAULT 0,
+    idpatrimonio TEXT NOT NULL,
+    datatransferencia TEXT NOT NULL,
+    horatransferencia TEXT NOT NULL DEFAULT '',
+    usuario_id TEXT NOT NULL DEFAULT '',
+    situacao TEXT NOT NULL DEFAULT 'EM_TRANSITO',
+    motivo TEXT,
+    lat_origem REAL,
+    lon_origem REAL,
+    lat_destino REAL,
+    lon_destino REAL,
+    flag INTEGER NOT NULL DEFAULT 0,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceTransferencia:
+INSERT OR REPLACE INTO transferencia(
+    idtransferencia, idsetororigem, idsetordestino, local_origem_id, local_destino_id,
+    idpatrimonio, datatransferencia, horatransferencia, usuario_id, situacao, motivo,
+    lat_origem, lon_origem, lat_destino, lon_destino, flag, version
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertNewTransferencia:
+INSERT INTO transferencia(
+    idsetororigem, idsetordestino, local_origem_id, local_destino_id,
+    idpatrimonio, datatransferencia, horatransferencia, usuario_id, situacao, motivo,
+    lat_origem, lon_origem, lat_destino, lon_destino, flag, version
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0);
+
+updateTransferenciaSituacao:
+UPDATE transferencia SET situacao = ?, flag = ?, version = ? WHERE idtransferencia = ?;
+
+deleteTransferencia:
+DELETE FROM transferencia WHERE idtransferencia = ?;
+
+deleteSyncedTransferencias:
+DELETE FROM transferencia WHERE flag = 0;
+
+deleteAllTransferencias:
+DELETE FROM transferencia;
+
+selectAllTransferencias:
+SELECT * FROM transferencia ORDER BY idtransferencia DESC;
+
+selectTransferenciasByPatrimonio:
+SELECT * FROM transferencia WHERE idpatrimonio = ? ORDER BY idtransferencia DESC;
+
+selectTransferenciasEmTransito:
+SELECT * FROM transferencia WHERE situacao = 'EM_TRANSITO' ORDER BY idtransferencia DESC;
+
+selectTransferenciaByPatrimonio:
+SELECT * FROM transferencia WHERE idpatrimonio = ? ORDER BY idtransferencia DESC LIMIT 1;
+
+selectTransferenciaBySerial:
+SELECT t.* FROM transferencia t
+INNER JOIN patrimonio p ON p.idpatrimonio = t.idpatrimonio
+WHERE UPPER(COALESCE(p.serialpatrimonio, '')) = UPPER(:serial)
+ORDER BY t.idtransferencia DESC
+LIMIT 1;
+
+searchTransferenciasFiltered:
+SELECT t.* FROM transferencia t
+LEFT JOIN patrimonio p ON p.idpatrimonio = t.idpatrimonio
+WHERE (:porNumero = 1 AND t.idpatrimonio LIKE '%' || :termo || '%')
+   OR (:porNumero = 0 AND UPPER(COALESCE(p.serialpatrimonio, '')) LIKE UPPER('%' || :termo || '%'))
+ORDER BY t.idtransferencia DESC;
+
+selectPendingTransferencias:
+SELECT * FROM transferencia WHERE flag = 1 ORDER BY idtransferencia;
+
+countPendingTransferencias:
+SELECT COUNT(*) FROM transferencia WHERE flag = 1;
+
+markTransferenciaSynced:
+UPDATE transferencia SET flag = 0, version = ? WHERE idtransferencia = ?;
+
+-- ===================== TERMO DE RESPONSABILIDADE =====================
+CREATE TABLE termo_responsabilidade (
+    idtermo INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    idpatrimonio TEXT NOT NULL,
+    guardiao_user_id TEXT NOT NULL,
+    guardiao_nome TEXT,
+    situacao TEXT NOT NULL DEFAULT 'VIGENTE',
+    data_emissao TEXT NOT NULL,
+    data_encerramento TEXT,
+    version INTEGER NOT NULL DEFAULT 0,
+    flag INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceTermo:
+INSERT OR REPLACE INTO termo_responsabilidade(idtermo, idpatrimonio, guardiao_user_id, guardiao_nome, situacao, data_emissao, data_encerramento, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertNewTermo:
+INSERT INTO termo_responsabilidade(idpatrimonio, guardiao_user_id, guardiao_nome, situacao, data_emissao, data_encerramento, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, 0, ?);
+
+encerrarTermoLocal:
+UPDATE termo_responsabilidade SET situacao = 'ENCERRADO', data_encerramento = ?, flag = ? WHERE idtermo = ?;
+
+selectTermosByPatrimonio:
+SELECT * FROM termo_responsabilidade WHERE idpatrimonio = ? ORDER BY idtermo DESC;
+
+selectPendingTermos:
+SELECT * FROM termo_responsabilidade WHERE flag = 1 ORDER BY idtermo;
+
+countPendingTermos:
+SELECT COUNT(*) FROM termo_responsabilidade WHERE flag = 1;
+
+markTermoSynced:
+UPDATE termo_responsabilidade SET flag = 0, version = ? WHERE idtermo = ?;
+
+deleteSyncedTermosByPatrimonio:
+DELETE FROM termo_responsabilidade WHERE idpatrimonio = ? AND flag = 0;
+
+-- ===================== INVENTARIO ANUAL =====================
+CREATE TABLE inventario_anual (
+    idinventario INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    unidade_gestora_id INTEGER NOT NULL,
+    exercicio INTEGER NOT NULL,
+    numero_portaria TEXT NOT NULL,
+    situacao TEXT NOT NULL DEFAULT 'ABERTO',
+    data_inicio TEXT NOT NULL,
+    data_encerramento TEXT,
+    version INTEGER NOT NULL DEFAULT 0,
+    flag INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceInventario:
+INSERT OR REPLACE INTO inventario_anual(idinventario, unidade_gestora_id, exercicio, numero_portaria, situacao, data_inicio, data_encerramento, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertNewInventario:
+INSERT INTO inventario_anual(unidade_gestora_id, exercicio, numero_portaria, situacao, data_inicio, data_encerramento, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, 0, ?);
+
+updateInventarioSituacao:
+UPDATE inventario_anual SET situacao = ?, data_encerramento = ?, flag = ?, version = ? WHERE idinventario = ?;
+
+selectAllInventarios:
+SELECT * FROM inventario_anual ORDER BY exercicio DESC, idinventario DESC;
+
+selectInventarioById:
+SELECT * FROM inventario_anual WHERE idinventario = ? LIMIT 1;
+
+selectPendingInventarios:
+SELECT * FROM inventario_anual WHERE flag = 1 ORDER BY idinventario;
+
+countPendingInventarios:
+SELECT COUNT(*) FROM inventario_anual WHERE flag = 1;
+
+markInventarioSynced:
+UPDATE inventario_anual SET flag = 0, version = ? WHERE idinventario = ?;
+
+-- ===================== INVENTARIO ITEM (COLETOR) =====================
+CREATE TABLE inventario_item (
+    iditem INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    idinventario INTEGER NOT NULL,
+    idpatrimonio TEXT NOT NULL,
+    resultado TEXT NOT NULL,
+    observacao TEXT,
+    latitude REAL,
+    longitude REAL,
+    foto_base64 TEXT,
+    registrado_em TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    flag INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceInventarioItem:
+INSERT OR REPLACE INTO inventario_item(iditem, idinventario, idpatrimonio, resultado, observacao, latitude, longitude, foto_base64, registrado_em, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertNewInventarioItem:
+INSERT INTO inventario_item(idinventario, idpatrimonio, resultado, observacao, latitude, longitude, foto_base64, registrado_em, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?);
+
+selectItensByInventario:
+SELECT * FROM inventario_item WHERE idinventario = ? ORDER BY iditem DESC;
+
+selectInventarioItemByBem:
+SELECT * FROM inventario_item WHERE idinventario = ? AND idpatrimonio = ? LIMIT 1;
+
+selectPendingInventarioItens:
+SELECT * FROM inventario_item WHERE flag = 1 ORDER BY iditem;
+
+countPendingInventarioItens:
+SELECT COUNT(*) FROM inventario_item WHERE flag = 1;
+
+markInventarioItemSynced:
+UPDATE inventario_item SET flag = 0, version = ? WHERE iditem = ?;
+
+-- ===================== FILA OUTBOX / CENTRAL DE SINCRONIZACAO =====================
+CREATE TABLE sync_queue (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    error_message TEXT,
+    http_status INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+insertSyncQueueItem:
+INSERT INTO sync_queue(entity_type, entity_id, operation, payload_json, version, status, error_message, http_status, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateSyncQueueStatus:
+UPDATE sync_queue SET status = ?, error_message = ?, http_status = ?, updated_at = ? WHERE id = ?;
+
+deleteSyncQueueItem:
+DELETE FROM sync_queue WHERE id = ?;
+
+deleteDoneSyncQueueItems:
+DELETE FROM sync_queue WHERE status = 'DONE';
+
+selectAllSyncQueue:
+SELECT * FROM sync_queue ORDER BY updated_at DESC, id DESC;
+
+selectActionableSyncQueue:
+SELECT * FROM sync_queue WHERE status IN ('PENDING', 'ERROR', 'CONFLICT') ORDER BY created_at ASC, id ASC;
+
+countConflictSyncQueue:
+SELECT COUNT(*) FROM sync_queue WHERE status = 'CONFLICT';
+
+countErrorSyncQueue:
+SELECT COUNT(*) FROM sync_queue WHERE status = 'ERROR';

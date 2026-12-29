@@ -1,0 +1,738 @@
+package br.gov.mt.saude.cuiaba.e_patrimonio.platform
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.location.LocationManager
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.view.CameraController
+import androidx.camera.view.LifecycleCameraController
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapPin
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapRoute
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.offline.OfflineRegion
+import org.maplibre.android.offline.OfflineRegionError
+import org.maplibre.android.offline.OfflineRegionStatus
+import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+// ===================== GPS (FusedLocationProvider + LocationManager fallback) =====================
+
+@Composable
+actual fun PlatformGpsCaptureButton(
+    label: String,
+    enabled: Boolean,
+    onLocationCaptured: (GeoPoint) -> Unit,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    var loading by remember { mutableStateOf(false) }
+
+    fun fetchLocation() {
+        loading = true
+        requestCurrentLocationAndroid(
+            context = context,
+            onSuccess = { point ->
+                loading = false
+                if (GeoValidator.isValid(point.latitude, point.longitude)) {
+                    onLocationCaptured(point)
+                } else {
+                    onError("Coordenadas inválidas retornadas pelo GPS.")
+                }
+            },
+            onFailure = { msg ->
+                loading = false
+                onError(msg)
+            }
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchLocation()
+        } else {
+            onError("Permissão de localização negada.")
+        }
+    }
+
+    OutlinedButton(
+        onClick = {
+            val hasFine = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            val hasCoarse = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasFine || hasCoarse) {
+                fetchLocation()
+            } else {
+                permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+                )
+            }
+        },
+        enabled = enabled && !loading,
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(if (loading) "Obtendo GPS..." else label)
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun requestCurrentLocationAndroid(
+    context: Context,
+    onSuccess: (GeoPoint) -> Unit,
+    onFailure: (String) -> Unit
+) {
+    runCatching {
+        val fused = LocationServices.getFusedLocationProviderClient(context)
+        val cts = CancellationTokenSource()
+        fused.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+            .addOnSuccessListener { loc ->
+                if (loc != null) {
+                    onSuccess(GeoPoint(loc.latitude, loc.longitude, loc.accuracy))
+                } else {
+                    fused.lastLocation
+                        .addOnSuccessListener { last ->
+                            if (last != null) {
+                                onSuccess(GeoPoint(last.latitude, last.longitude, last.accuracy))
+                            } else {
+                                fallbackLocationManager(context, onSuccess, onFailure)
+                            }
+                        }
+                        .addOnFailureListener {
+                            fallbackLocationManager(context, onSuccess, onFailure)
+                        }
+                }
+            }
+            .addOnFailureListener {
+                fallbackLocationManager(context, onSuccess, onFailure)
+            }
+    }.onFailure {
+        fallbackLocationManager(context, onSuccess, onFailure)
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun fallbackLocationManager(
+    context: Context,
+    onSuccess: (GeoPoint) -> Unit,
+    onFailure: (String) -> Unit
+) {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    val loc = runCatching {
+        lm?.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+            ?: lm?.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+    }.getOrNull()
+    if (loc != null) {
+        onSuccess(GeoPoint(loc.latitude, loc.longitude, loc.accuracy))
+    } else {
+        onFailure("Não foi possível obter a localização GPS. Verifique se o GPS está ativo ou toque no mapa para selecionar.")
+    }
+}
+
+// ===================== CAPTURA DE FOTO CAMERAX (JPEG <= 2 MB) =====================
+
+@Composable
+actual fun PlatformPhotoCaptureDialog(
+    onPhotoCaptured: (base64Jpeg: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var capturing by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasCameraPermission = granted
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Color.Black
+        ) {
+            if (!hasCameraPermission) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Autorize a câmera para fotografar o bem patrimonial.",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                            Text("Permitir Câmera")
+                        }
+                        OutlinedButton(onClick = onDismiss) {
+                            Text("Fechar", color = Color.White)
+                        }
+                    }
+                }
+            } else {
+                val controller = remember {
+                    LifecycleCameraController(context).apply {
+                        setEnabledUseCases(CameraController.IMAGE_CAPTURE)
+                    }
+                }
+
+                DisposableEffect(lifecycleOwner) {
+                    controller.bindToLifecycle(lifecycleOwner)
+                    onDispose { controller.unbind() }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AndroidView(
+                        factory = { ctx ->
+                            PreviewView(ctx).apply {
+                                this.controller = controller
+                                scaleType = PreviewView.ScaleType.FILL_CENTER
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(16.dp)
+                            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "Fechar", tint = Color.White)
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(Color.Black.copy(alpha = 0.65f))
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (errorMsg != null) {
+                            Text(errorMsg!!, color = Color(0xFFFFB4AB))
+                        }
+                        Button(
+                            onClick = {
+                                if (capturing) return@Button
+                                capturing = true
+                                errorMsg = null
+                                val executor = ContextCompat.getMainExecutor(context)
+                                controller.takePicture(
+                                    executor,
+                                    object : ImageCapture.OnImageCapturedCallback() {
+                                        override fun onCaptureSuccess(image: ImageProxy) {
+                                            val base64 = compressImageProxyToBase64Jpeg(image)
+                                            image.close()
+                                            capturing = false
+                                            if (base64 != null) {
+                                                onPhotoCaptured(base64)
+                                            } else {
+                                                errorMsg = "Falha ao comprimir a imagem capturada."
+                                            }
+                                        }
+
+                                        override fun onError(exception: ImageCaptureException) {
+                                            capturing = false
+                                            errorMsg = exception.message ?: "Erro ao capturar foto."
+                                        }
+                                    }
+                                )
+                            },
+                            enabled = !capturing,
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            if (capturing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            } else {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (capturing) "Processando JPEG..." else "Capturar Foto (<= 2 MB)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val MAX_JPEG_BYTES = 2 * 1024 * 1024 // 2 MB
+
+private fun compressImageProxyToBase64Jpeg(image: ImageProxy): String? = runCatching {
+    val buffer = image.planes[0].buffer
+    val rawBytes = ByteArray(buffer.remaining())
+    buffer.get(rawBytes)
+    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+
+    // Redimensiona proporcionalmente para no máximo 1280px no maior lado (ótimo para tablet/upload)
+    val maxDim = 1280
+    val scale = minOf(1f, maxDim.toFloat() / maxOf(decoded.width, decoded.height))
+    val scaled = if (scale < 1f) {
+        Bitmap.createScaledBitmap(
+            decoded,
+            (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
+    } else {
+        decoded
+    }
+
+    var quality = 82
+    var outputBytes: ByteArray
+    do {
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+        outputBytes = baos.toByteArray()
+        quality -= 12
+    } while (outputBytes.size > MAX_JPEG_BYTES && quality >= 30)
+
+    if (scaled !== decoded) scaled.recycle()
+    decoded.recycle()
+
+    Base64.encodeToString(outputBytes, Base64.NO_WRAP)
+}.getOrNull()
+
+// ===================== MAPLIBRE NATIVE VECTOR MAP (MARTIN MT + FALLBACK OPENFREEMAP) =====================
+
+private const val PINS_SOURCE_ID = "epatrimonio-pins-source"
+private const val ROUTE_SOURCE_ID = "epatrimonio-route-source"
+private const val ROUTE_LAYER_ID = "epatrimonio-route-layer"
+private const val PINS_CIRCLE_LAYER_ID = "epatrimonio-pins-circle"
+private const val PINS_LABEL_LAYER_ID = "epatrimonio-pins-label"
+
+@Composable
+actual fun PlatformMapLibreView(
+    tilesBaseUrl: String,
+    centerLatitude: Double,
+    centerLongitude: Double,
+    initialZoom: Double,
+    pins: List<MapPin>,
+    route: MapRoute?,
+    interactiveSelection: Boolean,
+    onMapTap: ((GeoPoint) -> Unit)?,
+    modifier: Modifier
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    remember {
+        runCatching { MapLibre.getInstance(context) }
+        true
+    }
+
+    var usingLocalMartin by remember(tilesBaseUrl) { mutableStateOf<Boolean?>(null) }
+    var offlineStatus by remember { mutableStateOf<String?>(null) }
+    var mapReadyStyle by remember { mutableStateOf<Style?>(null) }
+
+    LaunchedEffect(tilesBaseUrl) {
+        usingLocalMartin = probeMartinCatalog(tilesBaseUrl)
+    }
+
+    val safeLat = if (GeoValidator.isValid(centerLatitude, centerLongitude)) centerLatitude else GeoValidator.CUIABA_LAT
+    val safeLon = if (GeoValidator.isValid(centerLatitude, centerLongitude)) centerLongitude else GeoValidator.CUIABA_LON
+
+    val mapView = remember {
+        MapView(context).apply {
+            onCreate(null)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        mapView.onStart()
+        mapView.onResume()
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+
+    // Atualiza camadas GeoJSON quando pins ou rota mudam
+    LaunchedEffect(pins, route, mapReadyStyle) {
+        val style = mapReadyStyle ?: return@LaunchedEffect
+        applyOverlaySources(style, pins, route)
+    }
+
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { mapView },
+            update = { view ->
+                val localAvailable = usingLocalMartin ?: return@AndroidView
+                view.getMapAsync { map ->
+                    map.moveCamera(
+                        CameraUpdateFactory.newCameraPosition(
+                            CameraPosition.Builder()
+                                .target(LatLng(safeLat, safeLon))
+                                .zoom(initialZoom)
+                                .build()
+                        )
+                    )
+
+                    val styleBuilder = if (localAvailable) {
+                        Style.Builder().fromJson(GeoValidator.buildMtVectorStyleJson(tilesBaseUrl))
+                    } else {
+                        Style.Builder().fromUri(GeoValidator.OPEN_FREE_MAP_LIBERTY_STYLE)
+                    }
+
+                    if (map.style == null) {
+                        map.setStyle(styleBuilder) { loadedStyle ->
+                            ensureOverlayLayers(loadedStyle, pins, route)
+                            mapReadyStyle = loadedStyle
+                        }
+                    } else {
+                        map.style?.let { applyOverlaySources(it, pins, route) }
+                    }
+
+                    if (interactiveSelection && onMapTap != null) {
+                        map.addOnMapClickListener { latLng ->
+                            if (GeoValidator.isValid(latLng.latitude, latLng.longitude)) {
+                                onMapTap(GeoPoint(latLng.latitude, latLng.longitude))
+                            }
+                            true
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Badge de origem do mapa + botão de cache offline Cuiabá/MT
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .padding(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shadowElevation = 2.dp
+            ) {
+                Text(
+                    text = when (usingLocalMartin) {
+                        true -> "Mapa Vetorial MT (Martin)"
+                        false -> "Mapa OpenFreeMap (Fallback)"
+                        null -> "Carregando mapa..."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+
+            FilledTonalButton(
+                onClick = {
+                    scope.launch {
+                        offlineStatus = "Baixando cache Cuiabá..."
+                        downloadOfflineCuiabaRegion(
+                            context = context,
+                            styleUrl = GeoValidator.OPEN_FREE_MAP_LIBERTY_STYLE,
+                            onUpdate = { msg -> offlineStatus = msg }
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Cache Offline", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+
+        if (interactiveSelection || offlineStatus != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(8.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                shadowElevation = 2.dp
+            ) {
+                Text(
+                    text = offlineStatus ?: "Toque no mapa para ajustar a coordenada (SRID 4326)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun ensureOverlayLayers(style: Style, pins: List<MapPin>, route: MapRoute?) {
+    if (style.getSource(ROUTE_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, GeoValidator.buildRouteGeoJson(route)))
+    }
+    if (style.getLayer(ROUTE_LAYER_ID) == null) {
+        style.addLayer(
+            LineLayer(ROUTE_LAYER_ID, ROUTE_SOURCE_ID).withProperties(
+                PropertyFactory.lineColor("#008B47"),
+                PropertyFactory.lineWidth(3.5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+    }
+
+    if (style.getSource(PINS_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(PINS_SOURCE_ID, GeoValidator.buildPinsGeoJson(pins)))
+    }
+    if (style.getLayer(PINS_CIRCLE_LAYER_ID) == null) {
+        style.addLayer(
+            CircleLayer(PINS_CIRCLE_LAYER_ID, PINS_SOURCE_ID).withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.match(
+                        Expression.get("kind"),
+                        Expression.literal(6.5f),
+                        Expression.stop("primary", 9.5f)
+                    )
+                ),
+                PropertyFactory.circleColor(
+                    Expression.match(
+                        Expression.get("kind"),
+                        Expression.literal("#008B47"),
+                        Expression.stop("primary", "#1B3281")
+                    )
+                ),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(2.2f)
+            )
+        )
+    }
+    if (style.getLayer(PINS_LABEL_LAYER_ID) == null) {
+        style.addLayer(
+            SymbolLayer(PINS_LABEL_LAYER_ID, PINS_SOURCE_ID).withProperties(
+                PropertyFactory.textField(Expression.get("title")),
+                PropertyFactory.textSize(11f),
+                PropertyFactory.textOffset(arrayOf(0f, 1.4f)),
+                PropertyFactory.textColor("#1B3281"),
+                PropertyFactory.textHaloColor("#FFFFFF"),
+                PropertyFactory.textHaloWidth(1.2f)
+            )
+        )
+    }
+}
+
+private fun applyOverlaySources(style: Style, pins: List<MapPin>, route: MapRoute?) {
+    val routeSource = style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE_ID)
+    routeSource?.setGeoJson(GeoValidator.buildRouteGeoJson(route))
+    val pinsSource = style.getSourceAs<GeoJsonSource>(PINS_SOURCE_ID)
+    pinsSource?.setGeoJson(GeoValidator.buildPinsGeoJson(pins))
+}
+
+private suspend fun probeMartinCatalog(tilesBaseUrl: String): Boolean = withContext(Dispatchers.IO) {
+    val base = tilesBaseUrl.trim().trimEnd('/')
+    if (base.isBlank()) return@withContext false
+    runCatching {
+        val conn = (URL("$base/catalog").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 2000
+            readTimeout = 2000
+            requestMethod = "GET"
+        }
+        val ok = conn.responseCode in 200..299
+        conn.disconnect()
+        ok
+    }.getOrDefault(false)
+}
+
+private fun downloadOfflineCuiabaRegion(
+    context: Context,
+    styleUrl: String,
+    onUpdate: (String) -> Unit
+) {
+    runCatching {
+        val offlineManager = OfflineManager.getInstance(context)
+        val bounds = LatLngBounds.Builder()
+            .include(LatLng(-15.52, -56.00))
+            .include(LatLng(-15.68, -56.18))
+            .build()
+        val pixelRatio = context.resources.displayMetrics.density
+        val definition = OfflineTilePyramidRegionDefinition(
+            styleUrl,
+            bounds,
+            10.0,
+            14.0,
+            pixelRatio
+        )
+        val metadata = "Cuiaba-MT".toByteArray()
+        offlineManager.createOfflineRegion(
+            definition,
+            metadata,
+            object : OfflineManager.CreateOfflineRegionCallback {
+                override fun onCreate(offlineRegion: OfflineRegion) {
+                    offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
+                    offlineRegion.setObserver(object : OfflineRegion.OfflineRegionObserver {
+                        override fun onStatusChanged(status: OfflineRegionStatus) {
+                            val pct = if (status.requiredResourceCount > 0) {
+                                (100 * status.completedResourceCount / status.requiredResourceCount).toInt()
+                            } else 0
+                            if (status.isComplete) {
+                                onUpdate("Cache offline de Cuiabá/MT concluído (100%).")
+                            } else {
+                                onUpdate("Baixando mapa offline Cuiabá/MT: $pct%")
+                            }
+                        }
+
+                        override fun onError(error: OfflineRegionError) {
+                            onUpdate("Erro no cache offline: ${error.message}")
+                        }
+
+                        override fun mapboxTileCountLimitExceeded(limit: Long) {
+                            onUpdate("Limite de tiles offline atingido ($limit).")
+                        }
+                    })
+                }
+
+                override fun onError(error: String) {
+                    onUpdate("Falha ao iniciar cache offline: $error")
+                }
+            }
+        )
+    }.onFailure {
+        onUpdate("Cache offline indisponível neste dispositivo.")
+    }
+}
