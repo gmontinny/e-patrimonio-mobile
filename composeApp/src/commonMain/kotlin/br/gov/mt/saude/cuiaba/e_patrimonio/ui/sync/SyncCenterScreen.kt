@@ -27,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +42,8 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.data.repository.SyncRepository
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.PendingSyncSummary
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.EmptyListState
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.StatusBadge
+import br.gov.mt.saude.cuiaba.e_patrimonio.ui.theme.EPatrimonioTheme
+import org.jetbrains.compose.ui.tooling.preview.Preview
 
 @Composable
 fun SyncCenterScreen(
@@ -349,6 +352,65 @@ private fun SyncQueueItemCard(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun SyncCenterScreenPreview() {
+    EPatrimonioTheme {
+        Surface {
+            SyncCenterContent(
+                summary = PendingSyncSummary(
+                    patrimonios = 3,
+                    transferencias = 1,
+                    baixas = 1,
+                    inventarioItens = 5,
+                    conflitos = 1,
+                    erros = 1
+                ),
+                queue = listOf(
+                    SyncQueueItem(
+                        id = 1,
+                        entityType = SyncRepository.ENTITY_PATRIMONIO,
+                        entityId = "102030",
+                        operation = "UPDATE",
+                        version = 2,
+                        status = SyncRepository.STATUS_CONFLICT,
+                        httpStatus = 409,
+                        errorMessage = "Versão desatualizada no servidor (optimistic lock)."
+                    ),
+                    SyncQueueItem(
+                        id = 2,
+                        entityType = SyncRepository.ENTITY_TRANSFERENCIA,
+                        entityId = "45",
+                        operation = "CREATE",
+                        version = 1,
+                        status = SyncRepository.STATUS_ERROR,
+                        httpStatus = 422,
+                        errorMessage = "Setor de destino inválido para a unidade gestora."
+                    ),
+                    SyncQueueItem(
+                        id = 3,
+                        entityType = SyncRepository.ENTITY_BAIXA,
+                        entityId = "12",
+                        operation = "CREATE",
+                        version = 1,
+                        status = SyncRepository.STATUS_DONE,
+                        httpStatus = 200
+                    )
+                ),
+                serverUrl = "http://10.0.2.2:8080/api/v1/",
+                tilesUrl = "http://10.0.2.2:3000",
+                isOnline = true,
+                onSincronizarClick = {},
+                onTransmitirClick = {},
+                onConfigurarServidorClick = {},
+                onLimparConcluidos = {},
+                onAceitarServidor = {},
+                onDescartarItem = {}
+            )
         }
     }
 }
