@@ -74,6 +74,7 @@ import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -427,6 +428,7 @@ private const val ROUTE_SOURCE_ID = "epatrimonio-route-source"
 private const val ROUTE_LAYER_ID = "epatrimonio-route-layer"
 private const val PINS_CIRCLE_LAYER_ID = "epatrimonio-pins-circle"
 private const val PINS_LABEL_LAYER_ID = "epatrimonio-pins-label"
+private const val MARTIN_MT_SOURCE_ID = "mato-grosso"
 
 @Composable
 actual fun PlatformMapLibreView(
@@ -452,6 +454,7 @@ actual fun PlatformMapLibreView(
     var usingLocalMartin by remember(tilesBaseUrl) { mutableStateOf<Boolean?>(null) }
     var offlineStatus by remember { mutableStateOf<String?>(null) }
     var mapReadyStyle by remember { mutableStateOf<Style?>(null) }
+    var appliedStyleKey by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(tilesBaseUrl) {
         usingLocalMartin = probeMartinCatalog(tilesBaseUrl)
@@ -499,6 +502,7 @@ actual fun PlatformMapLibreView(
             factory = { mapView },
             update = { view ->
                 val localAvailable = usingLocalMartin ?: return@AndroidView
+                val targetStyleKey = if (localAvailable) "martin:$tilesBaseUrl" else "openfreemap"
                 view.getMapAsync { map ->
                     map.moveCamera(
                         CameraUpdateFactory.newCameraPosition(
@@ -515,7 +519,8 @@ actual fun PlatformMapLibreView(
                         Style.Builder().fromUri(GeoValidator.OPEN_FREE_MAP_LIBERTY_STYLE)
                     }
 
-                    if (map.style == null) {
+                    if (map.style == null || appliedStyleKey != targetStyleKey) {
+                        appliedStyleKey = targetStyleKey
                         map.setStyle(styleBuilder) { loadedStyle ->
                             ensureOverlayLayers(loadedStyle, pins, route)
                             mapReadyStyle = loadedStyle
@@ -673,9 +678,15 @@ private suspend fun probeMartinCatalog(tilesBaseUrl: String): Boolean = withCont
             readTimeout = 2000
             requestMethod = "GET"
         }
-        val ok = conn.responseCode in 200..299
-        conn.disconnect()
-        ok
+        try {
+            if (conn.responseCode !in 200..299) return@withContext false
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val catalog = JSONObject(body)
+            val tiles = catalog.optJSONObject("tiles")
+            (tiles?.has(MARTIN_MT_SOURCE_ID) == true) || catalog.has(MARTIN_MT_SOURCE_ID)
+        } finally {
+            conn.disconnect()
+        }
     }.getOrDefault(false)
 }
 
