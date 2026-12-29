@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -48,15 +49,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import br.gov.mt.saude.cuiaba.e_patrimonio.config.AppEnvConfig
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Fornecedor
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Grupo
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Local
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Marca
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Material
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Modelo
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Patrimonio
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Secretaria
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Setor
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.SubGrupo
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Transferencia
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.UnidadeGestora
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.repository.PatrimonioDetalhado
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapPin
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapRoute
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoPatrimonio
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoTransferencia
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformGpsCaptureButton
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformMapLibreView
@@ -67,6 +77,8 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.PatrimonioDetailCard
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.PendingSyncChip
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.SearchModeChips
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.StatusBadge
+import br.gov.mt.saude.cuiaba.e_patrimonio.ui.theme.EPatrimonioTheme
+import org.jetbrains.compose.ui.tooling.preview.Preview
 
 @Composable
 fun TransferenciaScreen(
@@ -574,6 +586,87 @@ fun TransferenciaScreenContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun TransferenciaScreenPreview() {
+    val sampleSecretaria = Secretaria(1, "SECRETARIA DE ESTADO DE SAÚDE")
+    val sampleSetorOrigem = Setor(1, 1, "SUPERINTENDÊNCIA DE TECNOLOGIA DA INFORMAÇÃO")
+    val sampleSetorDestino = Setor(2, 1, "COORDENADORIA DE PATRIMÔNIO")
+    val sampleLocalOrigem = Local(1, "SALA 102 - SUPORTE CENTRAL", 1)
+    val sampleLocalDestino = Local(2, "SALA 205 - ALMOXARIFADO CENTRAL", 2)
+    val sampleDetalhe = PatrimonioDetalhado(
+        patrimonio = Patrimonio(
+            idpatrimonio = "102030",
+            idmaterial = 1,
+            idmodelo = 1,
+            idlocal = 1,
+            idfornecedor = 1,
+            situacaopatrimonio = SituacaoPatrimonio.NOVO.codigo,
+            serialpatrimonio = "SN-998877",
+            statusbaixa = 0,
+            obspatrimonio = "Equipamento alocado no Centro Político Administrativo.",
+            flag = 1
+        ),
+        unidadeGestora = UnidadeGestora(1, 1, "21101", "SECRETARIA DE ESTADO DE SAÚDE - MT"),
+        secretaria = sampleSecretaria,
+        setor = sampleSetorOrigem,
+        local = sampleLocalOrigem,
+        grupo = Grupo(1, "INFORMÁTICA", flag = 1),
+        subGrupo = SubGrupo(1, 1, "COMPUTADORES", flag = 1),
+        material = Material(1, 1, "NOTEBOOK", flag = 1),
+        marca = Marca(1, "DELL", flag = 1),
+        modelo = Modelo(1, 1, "LATITUDE 5440", flag = 1),
+        fornecedor = Fornecedor(1, "TECH SOLUTIONS LTDA", "TECH SOLUTIONS")
+    )
+    val sampleTransferencia = Transferencia(
+        idtransferencia = 1,
+        idsetororigem = 1,
+        idsetordestino = 2,
+        localOrigemId = 1,
+        localDestinoId = 2,
+        idpatrimonio = "102030",
+        datatransferencia = "2026-12-13",
+        horatransferencia = "11:30:00",
+        usuarioId = "user-uuid-1",
+        situacao = SituacaoTransferencia.EM_TRANSITO.name,
+        motivo = "Remanejamento operacional entre unidades",
+        flag = 1
+    )
+
+    EPatrimonioTheme {
+        Surface {
+            TransferenciaScreenContent(
+                buscaNumero = "102030",
+                buscaSerial = "",
+                patrimonioEncontrado = sampleDetalhe,
+                secretarias = listOf(sampleSecretaria),
+                selectedSecretaria = sampleSecretaria,
+                setores = listOf(sampleSetorOrigem, sampleSetorDestino),
+                selectedSetor = sampleSetorDestino,
+                locais = listOf(sampleLocalDestino),
+                selectedLocal = sampleLocalDestino,
+                pesquisaQuery = "",
+                pesquisaPorNumero = true,
+                transferencias = listOf(sampleTransferencia),
+                emTransito = listOf(sampleTransferencia),
+                motivo = "Remanejamento operacional entre unidades",
+                onBuscaNumeroChange = {},
+                onBuscaSerialChange = {},
+                onBuscarPatrimonio = {},
+                onLimpar = {},
+                onSecretariaSelected = {},
+                onSetorSelected = {},
+                onLocalSelected = {},
+                onConfirmarTransferencia = {},
+                onDeletarTransferencia = {},
+                onPesquisaQueryChange = {},
+                onPesquisaPorNumeroChange = {},
+                onOpenScanner = {}
+            )
         }
     }
 }
