@@ -5,6 +5,7 @@ CREATE TABLE usuario (
     cpfusuario TEXT NOT NULL,
     emailusuario TEXT NOT NULL,
     imagemusuario TEXT,
+    local_avatar_path TEXT,
     statususuario INTEGER NOT NULL DEFAULT 1,
     tipousuario INTEGER NOT NULL DEFAULT 1,
     datausuario TEXT NOT NULL DEFAULT '',
@@ -14,8 +15,11 @@ CREATE TABLE usuario (
 );
 
 upsertUsuario:
-INSERT OR REPLACE INTO usuario(idusuario, nomusuario, cpfusuario, emailusuario, imagemusuario, statususuario, tipousuario, datausuario, role_id, role_nome, version)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO usuario(idusuario, nomusuario, cpfusuario, emailusuario, imagemusuario, local_avatar_path, statususuario, tipousuario, datausuario, role_id, role_nome, version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateUsuarioLocalAvatar:
+UPDATE usuario SET local_avatar_path = ?, imagemusuario = COALESCE(?, imagemusuario) WHERE idusuario = ?;
 
 deleteAllUsuarios:
 DELETE FROM usuario;
@@ -445,7 +449,7 @@ SELECT * FROM fornecedor ORDER BY razaosocial;
 selectFornecedorById:
 SELECT * FROM fornecedor WHERE idfornecedor = ? LIMIT 1;
 
--- ===================== PATRIMONIO (COM GPS, FOTO, CAMPOS PUBLICOS FASE 8, VERSION) =====================
+-- ===================== PATRIMONIO (COM GPS, MIDIA SILO SEM BASE64, CAMPOS PUBLICOS FASE 8, VERSION) =====================
 CREATE TABLE patrimonio (
     idpatrimonio TEXT NOT NULL PRIMARY KEY,
     idmaterial INTEGER NOT NULL,
@@ -458,6 +462,10 @@ CREATE TABLE patrimonio (
     statusbaixa INTEGER NOT NULL DEFAULT 0,
     obspatrimonio TEXT,
     imagem TEXT,
+    local_file_path TEXT,
+    remote_object_key TEXT,
+    sha256 TEXT,
+    media_sync_status TEXT NOT NULL DEFAULT 'NONE',
     latitude REAL,
     longitude REAL,
     situacao_api TEXT NOT NULL DEFAULT 'ATIVO',
@@ -479,17 +487,18 @@ insertOrReplacePatrimonio:
 INSERT OR REPLACE INTO patrimonio(
     idpatrimonio, idmaterial, idmodelo, idlocal, idfornecedor, numeroarquivo,
     situacaopatrimonio, serialpatrimonio, statusbaixa, obspatrimonio, imagem,
+    local_file_path, remote_object_key, sha256, media_sync_status,
     latitude, longitude, situacao_api, ente_id, unidade_gestora_id, conta_pcasp,
     tipo_incorporacao, data_aquisicao, numero_empenho, nota_fiscal,
     estado_conservacao, classificacao_inservibilidade, depreciavel, flag, version
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 deletePatrimonio:
 DELETE FROM patrimonio WHERE idpatrimonio = ?;
 
 deleteSyncedPatrimonios:
-DELETE FROM patrimonio WHERE flag = 0;
+DELETE FROM patrimonio WHERE flag = 0 AND media_sync_status != 'PENDING_UPLOAD';
 
 deleteAllPatrimonios:
 DELETE FROM patrimonio;
@@ -517,6 +526,22 @@ SELECT * FROM patrimonio WHERE flag = 1 ORDER BY idpatrimonio;
 
 countPendingPatrimonios:
 SELECT COUNT(*) FROM patrimonio WHERE flag = 1;
+
+selectPatrimoniosPendingMediaUpload:
+SELECT * FROM patrimonio WHERE media_sync_status = 'PENDING_UPLOAD' AND local_file_path IS NOT NULL ORDER BY idpatrimonio;
+
+countPendingPatrimonioMedia:
+SELECT COUNT(*) FROM patrimonio WHERE media_sync_status = 'PENDING_UPLOAD' AND local_file_path IS NOT NULL;
+
+updatePatrimonioLocalMedia:
+UPDATE patrimonio
+SET local_file_path = ?, remote_object_key = ?, sha256 = ?, media_sync_status = ?
+WHERE idpatrimonio = ?;
+
+markPatrimonioMediaSynced:
+UPDATE patrimonio
+SET remote_object_key = ?, imagem = COALESCE(?, imagem), media_sync_status = 'SYNCED', version = ?
+WHERE idpatrimonio = ?;
 
 updatePatrimonioStatusBaixa:
 UPDATE patrimonio SET statusbaixa = ?, flag = ? WHERE idpatrimonio = ?;
@@ -755,7 +780,7 @@ SELECT COUNT(*) FROM inventario_anual WHERE flag = 1;
 markInventarioSynced:
 UPDATE inventario_anual SET flag = 0, version = ? WHERE idinventario = ?;
 
--- ===================== INVENTARIO ITEM (COLETOR) =====================
+-- ===================== INVENTARIO ITEM (COLETOR - ARQUIVO LOCAL SEM BASE64) =====================
 CREATE TABLE inventario_item (
     iditem INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     idinventario INTEGER NOT NULL,
@@ -764,19 +789,20 @@ CREATE TABLE inventario_item (
     observacao TEXT,
     latitude REAL,
     longitude REAL,
-    foto_base64 TEXT,
+    foto_local_path TEXT,
+    foto_sha256 TEXT,
     registrado_em TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 0,
     flag INTEGER NOT NULL DEFAULT 0
 );
 
 insertOrReplaceInventarioItem:
-INSERT OR REPLACE INTO inventario_item(iditem, idinventario, idpatrimonio, resultado, observacao, latitude, longitude, foto_base64, registrado_em, version, flag)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO inventario_item(iditem, idinventario, idpatrimonio, resultado, observacao, latitude, longitude, foto_local_path, foto_sha256, registrado_em, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertNewInventarioItem:
-INSERT INTO inventario_item(idinventario, idpatrimonio, resultado, observacao, latitude, longitude, foto_base64, registrado_em, version, flag)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?);
+INSERT INTO inventario_item(idinventario, idpatrimonio, resultado, observacao, latitude, longitude, foto_local_path, foto_sha256, registrado_em, version, flag)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?);
 
 selectItensByInventario:
 SELECT * FROM inventario_item WHERE idinventario = ? ORDER BY iditem DESC;
@@ -793,7 +819,162 @@ SELECT COUNT(*) FROM inventario_item WHERE flag = 1;
 markInventarioItemSynced:
 UPDATE inventario_item SET flag = 0, version = ? WHERE iditem = ?;
 
--- ===================== FILA OUTBOX / CENTRAL DE SINCRONIZACAO =====================
+-- ===================== ANEXOS DOCUMENTAIS DO BEM (SILO S3 OFFLINE-FIRST) =====================
+CREATE TABLE bem_anexo (
+    idanexo INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    remote_id INTEGER,
+    idpatrimonio TEXT NOT NULL,
+    tipo_anexo TEXT NOT NULL,
+    descricao TEXT,
+    nome_original TEXT NOT NULL,
+    content_type TEXT NOT NULL,
+    tamanho_bytes INTEGER NOT NULL DEFAULT 0,
+    local_file_path TEXT,
+    remote_object_key TEXT,
+    sha256 TEXT,
+    media_sync_status TEXT NOT NULL DEFAULT 'PENDING_UPLOAD',
+    uploaded_by TEXT,
+    uploaded_at TEXT,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceBemAnexo:
+INSERT OR REPLACE INTO bem_anexo(
+    idanexo, remote_id, idpatrimonio, tipo_anexo, descricao, nome_original, content_type,
+    tamanho_bytes, local_file_path, remote_object_key, sha256, media_sync_status,
+    uploaded_by, uploaded_at, version
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+insertNewBemAnexo:
+INSERT INTO bem_anexo(
+    remote_id, idpatrimonio, tipo_anexo, descricao, nome_original, content_type,
+    tamanho_bytes, local_file_path, remote_object_key, sha256, media_sync_status,
+    uploaded_by, uploaded_at, version
+)
+VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'PENDING_UPLOAD', ?, ?, 0);
+
+selectAnexosByPatrimonio:
+SELECT * FROM bem_anexo WHERE idpatrimonio = ? ORDER BY idanexo DESC;
+
+selectPendingBemAnexos:
+SELECT * FROM bem_anexo WHERE media_sync_status = 'PENDING_UPLOAD' ORDER BY idanexo ASC;
+
+countPendingBemAnexos:
+SELECT COUNT(*) FROM bem_anexo WHERE media_sync_status = 'PENDING_UPLOAD';
+
+markBemAnexoSynced:
+UPDATE bem_anexo
+SET remote_id = ?, remote_object_key = ?, sha256 = COALESCE(?, sha256), media_sync_status = 'SYNCED', uploaded_by = ?, uploaded_at = ?, version = ?
+WHERE idanexo = ?;
+
+updateBemAnexoLocalPath:
+UPDATE bem_anexo SET local_file_path = ? WHERE idanexo = ?;
+
+updateBemAnexoMediaStatus:
+UPDATE bem_anexo SET media_sync_status = ? WHERE idanexo = ?;
+
+deleteBemAnexo:
+DELETE FROM bem_anexo WHERE idanexo = ?;
+
+deleteSyncedBemAnexosByPatrimonio:
+DELETE FROM bem_anexo WHERE idpatrimonio = ? AND media_sync_status = 'SYNCED';
+
+-- ===================== BENS IMOVEIS (POSTGIS MULTIPOLYGON + CACHE OFFLINE) =====================
+CREATE TABLE bem_imovel (
+    idpatrimonio TEXT NOT NULL PRIMARY KEY,
+    tipo_imovel TEXT NOT NULL DEFAULT 'TERRENO',
+    depreciavel_padrao INTEGER NOT NULL DEFAULT 0,
+    matricula_cartorio TEXT,
+    cartorio_registro TEXT,
+    comarca TEXT,
+    inscricao_imobiliaria TEXT,
+    codigo_car TEXT,
+    codigo_sigef TEXT,
+    situacao_fundiaria TEXT NOT NULL DEFAULT 'REGULARIZADO',
+    endereco_completo TEXT NOT NULL DEFAULT '',
+    municipio_ibge TEXT,
+    area_terreno_m2 REAL,
+    area_construida_m2 REAL,
+    area_geodesica_m2 REAL,
+    geojson_poligono TEXT,
+    version INTEGER NOT NULL DEFAULT 0,
+    flag INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceBemImovel:
+INSERT OR REPLACE INTO bem_imovel(
+    idpatrimonio, tipo_imovel, depreciavel_padrao, matricula_cartorio, cartorio_registro,
+    comarca, inscricao_imobiliaria, codigo_car, codigo_sigef, situacao_fundiaria,
+    endereco_completo, municipio_ibge, area_terreno_m2, area_construida_m2,
+    area_geodesica_m2, geojson_poligono, version, flag
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateBemImovelGeometriaLocal:
+UPDATE bem_imovel SET geojson_poligono = ?, area_geodesica_m2 = COALESCE(?, area_geodesica_m2), flag = 1 WHERE idpatrimonio = ?;
+
+deleteSyncedBemImoveis:
+DELETE FROM bem_imovel WHERE flag = 0;
+
+selectAllBemImoveis:
+SELECT * FROM bem_imovel ORDER BY idpatrimonio;
+
+selectBemImovelById:
+SELECT * FROM bem_imovel WHERE idpatrimonio = ? LIMIT 1;
+
+searchBemImoveis:
+SELECT * FROM bem_imovel
+WHERE UPPER(idpatrimonio) LIKE UPPER('%' || :termo || '%')
+   OR UPPER(COALESCE(matricula_cartorio, '')) LIKE UPPER('%' || :termo || '%')
+   OR UPPER(COALESCE(endereco_completo, '')) LIKE UPPER('%' || :termo || '%')
+   OR UPPER(COALESCE(comarca, '')) LIKE UPPER('%' || :termo || '%')
+   OR UPPER(COALESCE(codigo_car, '')) LIKE UPPER('%' || :termo || '%')
+ORDER BY idpatrimonio;
+
+selectPendingBemImoveis:
+SELECT * FROM bem_imovel WHERE flag = 1 ORDER BY idpatrimonio;
+
+countPendingBemImoveis:
+SELECT COUNT(*) FROM bem_imovel WHERE flag = 1;
+
+markBemImovelSynced:
+UPDATE bem_imovel SET flag = 0, version = ?, area_geodesica_m2 = COALESCE(?, area_geodesica_m2) WHERE idpatrimonio = ?;
+
+-- ===================== AJUSTE VALOR CONTABIL (REAVALIACAO / IMPAIRMENT NBC TSP 07) =====================
+CREATE TABLE ajuste_valor_contabil (
+    idajuste INTEGER NOT NULL PRIMARY KEY,
+    idpatrimonio TEXT NOT NULL,
+    tipo TEXT NOT NULL,
+    data_evento TEXT NOT NULL,
+    valor_contabil_anterior REAL NOT NULL DEFAULT 0,
+    valor_novo REAL NOT NULL DEFAULT 0,
+    diferenca REAL NOT NULL DEFAULT 0,
+    nova_vida_util_meses INTEGER,
+    novo_valor_residual REAL,
+    processo_administrativo TEXT NOT NULL DEFAULT '',
+    laudo_avaliacao TEXT NOT NULL DEFAULT '',
+    responsavel_tecnico TEXT NOT NULL DEFAULT '',
+    usuario_id TEXT,
+    criado_em TEXT,
+    version INTEGER NOT NULL DEFAULT 0
+);
+
+insertOrReplaceAjusteValor:
+INSERT OR REPLACE INTO ajuste_valor_contabil(
+    idajuste, idpatrimonio, tipo, data_evento, valor_contabil_anterior, valor_novo,
+    diferenca, nova_vida_util_meses, novo_valor_residual, processo_administrativo,
+    laudo_avaliacao, responsavel_tecnico, usuario_id, criado_em, version
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAjustesValorByPatrimonio:
+SELECT * FROM ajuste_valor_contabil WHERE idpatrimonio = ? ORDER BY data_evento DESC, idajuste DESC;
+
+deleteAjustesValorByPatrimonio:
+DELETE FROM ajuste_valor_contabil WHERE idpatrimonio = ?;
+
+-- ===================== FILA OUTBOX / CENTRAL DE SINCRONIZACAO (COM X-CORRELATION-ID) =====================
 CREATE TABLE sync_queue (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     entity_type TEXT NOT NULL,
@@ -804,16 +985,17 @@ CREATE TABLE sync_queue (
     status TEXT NOT NULL DEFAULT 'PENDING',
     error_message TEXT,
     http_status INTEGER,
+    correlation_id TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
 
 insertSyncQueueItem:
-INSERT INTO sync_queue(entity_type, entity_id, operation, payload_json, version, status, error_message, http_status, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO sync_queue(entity_type, entity_id, operation, payload_json, version, status, error_message, http_status, correlation_id, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 updateSyncQueueStatus:
-UPDATE sync_queue SET status = ?, error_message = ?, http_status = ?, updated_at = ? WHERE id = ?;
+UPDATE sync_queue SET status = ?, error_message = ?, http_status = ?, correlation_id = COALESCE(?, correlation_id), updated_at = ? WHERE id = ?;
 
 deleteSyncQueueItem:
 DELETE FROM sync_queue WHERE id = ?;

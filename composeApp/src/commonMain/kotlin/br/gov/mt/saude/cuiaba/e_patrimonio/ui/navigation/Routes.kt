@@ -3,6 +3,7 @@ package br.gov.mt.saude.cuiaba.e_patrimonio.ui.navigation
 enum class AppSection(val route: String, val title: String, val shortLabel: String) {
     HOME("home", "Início", "Início"),
     PATRIMONIO("patrimonio", "Patrimônio", "Bens"),
+    IMOVEIS("imoveis", "Imóveis / Vistoria", "Imóveis"),
     INVENTARIO("inventario", "Inventário Físico", "Invent."),
     TRANSFERENCIA("transferencia", "Transferência", "Transf."),
     BAIXA("baixa", "Baixa Patrimonial", "Baixa"),

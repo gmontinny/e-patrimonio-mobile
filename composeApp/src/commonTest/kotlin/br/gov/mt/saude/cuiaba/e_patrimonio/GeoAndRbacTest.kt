@@ -6,9 +6,13 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapPin
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapRoute
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.RbacPermissions
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.TipoAnexo
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.TipoImovel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class GeoAndRbacTest {
@@ -66,6 +70,84 @@ class GeoAndRbacTest {
         val styleJson = GeoValidator.buildMtVectorStyleJson("http://10.0.2.2:3000/")
         assertTrue(styleJson.contains("http://10.0.2.2:3000/mato-grosso/{z}/{x}/{y}"))
         assertFalse(styleJson.contains("3000//mato-grosso"))
+    }
+
+    @Test
+    fun multiPolygonBuilderAreaAndPointInPolygonWorkAccurately() {
+        // Menos de 3 vértices não forma polígono
+        assertNull(
+            GeoValidator.buildMultiPolygonGeoJson(
+                listOf(GeoPoint(-15.60, -56.10), GeoPoint(-15.60, -56.09))
+            )
+        )
+
+        // Quadrado ~0.001° x 0.001° em Cuiabá (~111m x ~107m ≈ 11.900 m²)
+        val square = listOf(
+            GeoPoint(-15.600, -56.100),
+            GeoPoint(-15.600, -56.099),
+            GeoPoint(-15.599, -56.099),
+            GeoPoint(-15.599, -56.100)
+        )
+        val multiPolygon = GeoValidator.buildMultiPolygonGeoJson(square)
+        assertNotNull(multiPolygon)
+        assertTrue(multiPolygon.contains("\"type\":\"MultiPolygon\""))
+
+        val areaM2 = GeoValidator.estimatePolygonAreaM2(square)
+        assertTrue(areaM2 in 11_000.0..13_000.0, "Área esperada ~11.900 m², obtida: $areaM2 m²")
+
+        // Ponto interno e externo
+        assertEquals(true, GeoValidator.isPointInsideGeoJsonPolygon(-15.5995, -56.0995, multiPolygon))
+        assertEquals(false, GeoValidator.isPointInsideGeoJsonPolygon(-15.6050, -56.0995, multiPolygon))
+
+        // Centróide aproximado
+        val centroid = GeoValidator.extractCentroidFromGeoJson(multiPolygon)
+        assertNotNull(centroid)
+        assertEquals(-15.5995, centroid.latitude, 0.0001)
+        assertEquals(-56.0995, centroid.longitude, 0.0001)
+
+        // Normalização para FeatureCollection (MapLibre)
+        val normalized = GeoValidator.normalizePolygonsFeatureCollection(multiPolygon)
+        assertTrue(normalized.contains("\"type\":\"FeatureCollection\""))
+        assertTrue(normalized.contains("\"type\":\"MultiPolygon\""))
+    }
+
+    @Test
+    fun pointInPolygonRespectsInternalHoles() {
+        // Polígono 0..10 com buraco interno 3..7
+        val polygonWithHole = """
+            {
+              "type": "Feature",
+              "properties": {},
+              "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                  [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]],
+                  [[3.0, 3.0], [7.0, 3.0], [7.0, 7.0], [3.0, 7.0], [3.0, 3.0]]
+                ]
+              }
+            }
+        """.trimIndent()
+
+        // Na borda interna (fora do buraco) -> dentro
+        assertEquals(true, GeoValidator.isPointInsideGeoJsonPolygon(1.0, 1.0, polygonWithHole))
+        // Dentro do buraco -> fora
+        assertEquals(false, GeoValidator.isPointInsideGeoJsonPolygon(5.0, 5.0, polygonWithHole))
+        // Completamente fora -> fora
+        assertEquals(false, GeoValidator.isPointInsideGeoJsonPolygon(12.0, 5.0, polygonWithHole))
+    }
+
+    @Test
+    fun domainRulesEnforceProbativeAnexosAndNbcTsp07Imoveis() {
+        assertTrue(TipoAnexo.LAUDO_BAIXA.isProbatorio)
+        assertTrue(TipoAnexo.BOLETIM_OCORRENCIA.isProbatorio)
+        assertTrue(TipoAnexo.TERMO_ASSINADO.isProbatorio)
+        assertFalse(TipoAnexo.NOTA_FISCAL.isProbatorio)
+        assertFalse(TipoAnexo.FOTO_ADICIONAL.isProbatorio)
+
+        assertFalse(TipoImovel.TERRENO.depreciavelPadrao)
+        assertFalse(TipoImovel.GLEBA.depreciavelPadrao)
+        assertTrue(TipoImovel.EDIFICACAO.depreciavelPadrao)
+        assertTrue(TipoImovel.SALA_COMERCIAL.depreciavelPadrao)
     }
 
     @Test

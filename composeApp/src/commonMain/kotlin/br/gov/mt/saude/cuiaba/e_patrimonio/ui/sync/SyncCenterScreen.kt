@@ -153,8 +153,9 @@ fun SyncCenterContent(
                     }
 
                     Text(
-                        text = "Detalhe local: Patrimônios (${summary.patrimonios}) • Transferências (${summary.transferencias}) • " +
-                            "Baixas (${summary.baixas}) • Termos (${summary.termos}) • Inventários (${summary.inventarios + summary.inventarioItens}) • " +
+                        text = "Detalhe local: Patrimônios (${summary.patrimonios}) • Mídias Silo (${summary.midias}) • Imóveis (${summary.imoveis}) • " +
+                            "Transferências (${summary.transferencias}) • Baixas (${summary.baixas}) • Termos (${summary.termos}) • " +
+                            "Inventários (${summary.inventarios + summary.inventarioItens}) • " +
                             "Catálogo (${summary.grupos + summary.subGrupos + summary.materiais + summary.marcas + summary.modelos})",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -323,7 +324,12 @@ private fun SyncQueueItemCard(
             }
 
             Text(
-                text = "Operação: ${item.operation} • Versão local: v${item.version}",
+                text = buildString {
+                    append("Operação: ${item.operation} • Versão local: v${item.version}")
+                    if (!item.correlationId.isNullOrBlank()) {
+                        append("\nX-Correlation-Id: ${item.correlationId}")
+                    }
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -342,7 +348,7 @@ private fun SyncQueueItemCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    if (isConflict && item.entityType == SyncRepository.ENTITY_PATRIMONIO) {
+                    if (isConflict && (item.entityType == SyncRepository.ENTITY_PATRIMONIO || item.entityType == SyncRepository.ENTITY_IMOVEL)) {
                         TextButton(onClick = onAceitarServidor) {
                             Text("Aceitar versão do servidor", fontWeight = FontWeight.SemiBold)
                         }

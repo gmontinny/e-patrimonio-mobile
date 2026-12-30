@@ -103,17 +103,21 @@ Alinhada 100% com o Front-End Web ([PLANO_FRONTEND.md](file:///C:/projeto-angula
 - Traduzir `401`, `403`, `404`, `409` (`conflito-versao` / `ja-cadastrado`), `422` (`campos` / `operacao-invalida`) e `429` (`Retry-After`) em mensagens claras e acionáveis na UI.
 
 ### 5.3 Mapeamento de Endpoints da API (`/api/v1`) para o Tablet
-- **Identidade:** `POST /api/v1/auth/login`, `/refresh`, `/logout`; `GET /api/v1/accounts/{id}`, `GET /api/v1/accounts/{id}/permissoes`.
+- **Identidade:** `POST /api/v1/auth/login`, `/refresh`, `/logout`, `/forgot-password` *(Fase 16)*; `GET /api/v1/accounts/{id}`, `GET /api/v1/accounts/{id}/permissoes`.
+- **Paginação e Rastreamento (`Fase 16`):** Suportar leitura paginada (`PagedModel`: `?page=&size=`) na sincronização incremental do `SyncRepository` (evitando estourar memória do tablet em bases com milhares de bens) e enviar/registrar `X-Correlation-Id` nos erros de sincronização na `sync_queue`.
 - **Organização & Catálogos:**
   - `GET /api/v1/patrimonio/entes`, `GET /api/v1/patrimonio/entes/{enteId}/unidades-gestoras`.
   - `GET/POST/PUT /api/v1/catalogo/{secretarias,setores,locais,grupos,subgrupos,materiais,marcas,modelos,fornecedores}`.
   - `PATCH /api/v1/catalogo/locais/{id}/coordenada` (georreferenciamento de locais direto do tablet via GPS).
 - **Patrimônio & Operações de Campo:**
   - `GET/POST/PUT /api/v1/patrimonio/bens` (incluindo campos públicos Fase 8 e coordenadas iniciais).
+  - `PUT/GET/DELETE /api/v1/patrimonio/bens/{id}/imagem` e `PUT/GET /api/v1/accounts/{id}/imagem` (upload `multipart/form-data` e download autenticado de fotos armazenadas no **Silo / `pgsty/silo`** pelo Back-End).
+  - `POST/GET/DELETE /api/v1/patrimonio/bens/{id}/anexos` e `GET .../anexos/{anexoId}/download` (anexos PDF/fotos adicionais do bem armazenados no **Silo**).
   - `GET/POST /api/v1/patrimonio/bens/{bemId}/transferencias` + `PATCH .../{transferenciaId}/receber?version=` e `/recusar?version=` (com coordenadas destino via GPS e motivo).
   - `GET/POST /api/v1/patrimonio/bens/{bemId}/termos` + `PATCH .../vigente/encerrar`.
   - `GET/POST /api/v1/patrimonio/bens/{bemId}/baixa` (`modalidade`, `processoAdministrativo`, `laudoAta`, `valorContabilBaixado`).
-  - `GET /api/v1/patrimonio/bens/{bemId}/depreciacao/{parametros,historico,simulacao}` (consulta na ficha do bem).
+  - `GET /api/v1/patrimonio/bens/{bemId}/depreciacao/{parametros,historico,simulacao}` e `GET /api/v1/patrimonio/bens/{bemId}/ajustes-valor` (consulta de depreciação, reavaliações e impairments na ficha do bem).
+  - `GET /api/v1/patrimonio/imoveis`, `GET /api/v1/patrimonio/imoveis/geojson`, `GET /api/v1/patrimonio/imoveis/{bemId}/sobreposicoes` (consulta de bens imóveis, polígonos `MultiPolygon` no mapa vetorial e vistoria fundiária em campo).
   - `GET/POST /api/v1/patrimonio/inventarios`, `PATCH /{id}/iniciar`, `PATCH /{id}/encerrar`, `GET/POST /{id}/itens` (conferência *in loco*).
   - Consultas espaciais PostGIS (Fase 11 do Back-End): busca de bens próximos por raio/coordenada.
 
@@ -122,9 +126,10 @@ Alinhada 100% com o Front-End Web ([PLANO_FRONTEND.md](file:///C:/projeto-angula
 - **Ordem determinística de transmissão:**
   1. Cadastros auxiliares criados offline (`grupos → subgrupos → materiais`, `marcas → modelos`, `locais/coordenadas`).
   2. Bens patrimoniais (criação/alteração com `version`).
-  3. Transferências (criação e aceite/recusa com `version`) e Termos de Responsabilidade.
-  4. Itens de Inventário conferidos em campo.
-  5. Baixas patrimoniais formalizadas.
+  3. **Fotos e Anexos de Bens (Silo S3):** Upload `multipart/form-data` das imagens/PDFs pendentes (`PUT /bens/{id}/imagem` e `POST /bens/{id}/anexos`) a partir dos arquivos salvos no armazenamento privado do tablet (**nunca** trafegar Base64 em JSON nem armazenar binário/Base64 no SQLite).
+  4. Transferências (criação e aceite/recusa com `version`) e Termos de Responsabilidade.
+  5. Itens de Inventário conferidos em campo.
+  6. Baixas patrimoniais formalizadas.
 - **Resolução de Conflitos (`409 Conflict` / `422`):** Registrar o erro no item da fila sem abortar o restante do lote e exibir tela **"Central de Sincronização e Pendências"** permitindo inspecionar o motivo, atualizar a versão do servidor ou reenviar.
 
 ---
@@ -161,7 +166,8 @@ Alinhada 100% com o Front-End Web ([PLANO_FRONTEND.md](file:///C:/projeto-angula
   1. Atualizar `EPatrimonio.sq`, `Entities.kt`, `DbMappers.kt` e `DomainModels.kt`:
      - `usuario.idusuario` para `TEXT` (UUID), removendo `senusuario`.
      - Adicionar `version` em todas as entidades sincronizáveis.
-     - Adicionar tabelas: `ente`, `unidade_gestora`, `termo_responsabilidade`, `inventario_anual`, `inventario_item`, `permissao_usuario`, `sync_queue` (outbox com status e mensagem de erro).
+     - Adicionar tabelas: `ente`, `unidade_gestora`, `termo_responsabilidade`, `inventario_anual`, `inventario_item`, `bem_anexo`, `bem_imovel` (com `geojson_poligono` em cache local para visualização offline de imóveis/terrenos), `ajuste_valor_contabil` (consulta offline), `permissao_usuario`, `sync_queue` (outbox com status e mensagem de erro).
+     - **Mídia Offline-First (sem Base64 no SQLite):** Armazenar fotos comprimidas (JPEG/WebP ≤ 2 MB) e anexos capturados em campo em diretório privado do dispositivo (`PlatformFileStorage` via `expect/actual`: `filesDir/media/` no Android e `Application Support/media/` no iOS), guardando no SQLDelight apenas `local_file_path`, `remote_object_key`, `sha256` e `media_sync_status` (`PENDING_UPLOAD | SYNCED | ERROR`).
      - Adicionar colunas de coordenadas (`latitude`, `longitude`) em `local`, `patrimonio` e `transferencia`, e campos públicos Fase 8 em `patrimonio`, `transferencia` e `baixa`.
   2. Reescrever `SyncRepository` para sincronizar com `/api/v1/**` preservando pendências locais, respeitando ordem de dependências e registrando falhas `409`/`422` por item na `sync_queue`.
   3. Criar tela **"Central de Sincronização"** (progresso por etapa, lista de pendências, visualização de conflitos `409` e retry individual/em lote).
@@ -170,17 +176,19 @@ Alinhada 100% com o Front-End Web ([PLANO_FRONTEND.md](file:///C:/projeto-angula
 ### Fase 4 — GPS Nativo, Georreferenciamento, MapLibre Vetorial (Martin MT) e Captura de Foto (Campo)
 - **Ações:**
   1. Implementar `PlatformLocationProvider` via `expect/actual` (`FusedLocationProviderClient` / `LocationManager` + permissões runtime no `androidMain`; `CLLocationManager` no `iosMain`), validando `SRID 4326` e exibindo precisão (em metros) na UI.
-  2. Implementar captura de foto de bem via CameraX com compressão automática (JPEG ≤ 2 MB) e preview na ficha do bem.
+  2. Implementar captura de foto de bem via CameraX com compressão automática (JPEG/WebP ≤ 2 MB), persistência em arquivo local (`PlatformFileStorage`, sem Base64 no SQLite), preview na ficha do bem e upload `multipart/form-data` via Ktor (`submitFormWithBinaryData`) para `PUT /api/v1/patrimonio/bens/{id}/imagem` (armazenado no **Silo / `pgsty/silo`** pelo Back-End) e `POST /api/v1/patrimonio/bens/{id}/anexos` (fotos adicionais/documentos), com cache local autenticado para visualização offline.
   3. Integrar GPS na alocação/edição de `BemPatrimonial`, no georreferenciamento de `Local` (`PATCH /api/v1/catalogo/locais/{id}/coordenada`) e na `Transferencia` (origem/destino).
-  4. Implementar componente de **Mapa Vetorial Nativo (`PlatformMapView`)** usando **MapLibre Native** (`maplibre-android` / `MapLibre` iOS, 100% gratuito) apontando para o **servidor de tiles vetoriais Martin de MT** configurável no `ServerConfigDialog` (URL do servidor de tiles + estilo MT com nomes de ruas/cidades), com fallback gratuito **OpenFreeMap** e cache offline de região/tiles para trabalho de campo (exibindo ponto atual do bem/local, bens próximos e rota Origem → Destino das transferências).
+  4. Implementar componente de **Mapa Vetorial Nativo (`PlatformMapView`)** usando **MapLibre Native** (`maplibre-android` / `MapLibre` iOS, 100% gratuito) apontando para o **servidor de tiles vetoriais Martin de MT** configurável no `ServerConfigDialog` (URL do servidor de tiles + estilo MT com nomes de ruas/cidades), com fallback gratuito **OpenFreeMap** e cache offline de região/tiles para trabalho de campo (exibindo ponto atual do bem/local, bens próximos, rota Origem → Destino das transferências e **camadas de polígonos `MultiPolygon` GeoJSON dos bens imóveis** com captura de vértices via caminhamento GPS em vistorias fundiárias).
 - **Checkpoint:** Tablet captura coordenadas GPS reais, valida faixa `[-90,90]` / `[-180,180]`, georreferencia locais/bens/transferências e exibe tudo no mapa vetorial MapLibre conectado ao Martin de MT (inclusive com cache offline).
 
 ### Fase 5 — Evolução das Telas de Patrimônio, Transferências, Termos, Baixa e Depreciação
 - **Ações:**
   1. **Patrimônio (`PatrimonioScreen` — Master-Detail em Tablet):**
      - Atualizar formulário com seletores em cascata (`Ente → UG → Secretaria → Setor → Local`, `Grupo → Subgrupo → Material`, `Marca → Modelo`, `Fornecedor`), campos públicos (`contaPcasp`, `tipoIncorporacao`, `dataAquisicao`, `numeroEmpenho`, `notaFiscal`, `estadoConservacao`, `classificacaoInservibilidade`, `depreciavel`), botão scanner, GPS e foto.
-     - Ficha detalhada com abas: *Dados*, *Localização/Mapa*, *Transferências*, *Termos*, *Depreciação* (consulta de parâmetros, valor líquido e histórico) e *Baixa*.
+     - Ficha detalhada com abas: *Dados* (com foto do bem sincronizada via **Silo**), *Anexos* (fotos adicionais/documentos PDF), *Localização/Mapa*, *Transferências*, *Termos*, *Depreciação & Ajustes* (consulta de parâmetros, valor líquido, histórico e eventos de **Reavaliação / Impairment NBC TSP 07**) e *Baixa*.
      - Bloquear exclusão física de bens tombados e bloquear edição quando `statusBaixa == true`.
+  5. **Vistoria de Bens Imóveis (Nova Tela / Modo Campo):**
+     - Consultar imóveis cadastrados (matrícula, CAR, SIGEF, situação fundiária, área geodésica), visualizar o polígono `MultiPolygon` no **MapLibre Native** em campo (inclusive offline) com a posição GPS atual do vistoriador dentro/fora da gleba, registrar fotos georreferenciadas da vistoria como anexos (`FOTO_ADICIONAL` via **Silo**) e consultar alertas de sobreposição espacial.
   2. **Transferências (`TransferenciaScreen`):**
      - Adicionar campo `motivo`, captura de GPS destino, remoção de `usuarioId` manual e aba/filtro de **Transferências Pendentes (`EM_TRANSITO`)** com ações **Receber** e **Recusar** (`PATCH .../receber` e `/recusar`).
   3. **Termos de Responsabilidade (Nova Tela / Aba):**
@@ -216,4 +224,6 @@ Antes de considerar qualquer tela ou entrega concluída, o agente deve verificar
 - [ ] Funciona em modo **Offline-First** via SQLDelight com controle de `version` e fila de sincronização sem perda de dados locais?
 - [ ] Respeita as permissões RBAC do usuário e não permite exclusão física (`DELETE`) de bem tombado?
 - [ ] Para operações georreferenciadas (alocação, local, transferência, inventário), captura e valida coordenadas GPS `SRID 4326` e exibe mapa vetorial **MapLibre Native** integrado ao servidor **Martin de MT** (com suporte a cache offline / fallback gratuito OpenFreeMap, sem SDK pago)?
+- [ ] Para **fotos de bens, avatares e anexos**, persiste arquivos comprimidos (≤ 2 MB) no armazenamento local do dispositivo (sem Base64 no SQLite) e sincroniza via `multipart/form-data` com o Back-End/**Silo (`pgsty/silo`)** com cache autenticado offline?
+- [ ] Para **bens imóveis e ajustes contábeis (Fase 15)**, exibe histórico de reavaliação/impairment na ficha do bem e renderiza polígonos GeoJSON (`MultiPolygon`) no MapLibre Native com suporte a vistoria fundiária em campo?
 - [ ] Mantém **Kotlin 2.1.x+ / KMP / Compose Multiplatform / AGP 8.13+ / SDK 35+** sem nenhum downgrade e compila com testes passando?

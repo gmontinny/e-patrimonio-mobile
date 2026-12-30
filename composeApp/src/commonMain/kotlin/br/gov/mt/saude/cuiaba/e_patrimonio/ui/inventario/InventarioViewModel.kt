@@ -13,6 +13,7 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.data.repository.PatrimonioRepository
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ResultadoInventario
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.CapturedMediaFile
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.currentDateIso
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,8 @@ data class ColetorUiState(
     val observacao: String = "",
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val fotoBase64: String? = null,
+    val fotoLocalPath: String? = null,
+    val fotoSha256: String? = null,
     val registroAutomaticoEncontrado: Boolean = false,
     val filtroResultado: ResultadoInventario? = null,
     val isSubmitting: Boolean = false
@@ -197,12 +199,17 @@ class InventarioViewModel(
         }
     }
 
-    fun onFotoCapturada(base64: String) {
-        _coletor.update { it.copy(fotoBase64 = base64) }
+    fun onFotoCapturada(media: CapturedMediaFile) {
+        _coletor.update {
+            it.copy(
+                fotoLocalPath = media.localFilePath,
+                fotoSha256 = media.sha256
+            )
+        }
     }
 
     fun removerFoto() {
-        _coletor.update { it.copy(fotoBase64 = null) }
+        _coletor.update { it.copy(fotoLocalPath = null, fotoSha256 = null) }
     }
 
     fun limparLeituraAtual() {
@@ -213,7 +220,8 @@ class InventarioViewModel(
                 codigoNaoEncontradoNaBase = false,
                 resultadoSelecionado = ResultadoInventario.ENCONTRADO,
                 observacao = "",
-                fotoBase64 = null
+                fotoLocalPath = null,
+                fotoSha256 = null
             )
         }
     }
@@ -303,7 +311,8 @@ class InventarioViewModel(
                     observacao = state.observacao,
                     latitude = state.latitude,
                     longitude = state.longitude,
-                    fotoBase64 = state.fotoBase64
+                    fotoLocalPath = state.fotoLocalPath,
+                    fotoSha256 = state.fotoSha256
                 )
             }.onSuccess {
                 _feedback.value = "Bem #$bemId conferido como ${state.resultadoSelecionado.label}."

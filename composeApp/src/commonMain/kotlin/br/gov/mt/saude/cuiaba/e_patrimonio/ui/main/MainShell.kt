@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
@@ -83,6 +84,7 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.RbacPermissions
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SyncState
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformBarcodeScannerScreen
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.decodeBase64ImageBitmap
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.decodeLocalImageBitmap
 import br.gov.mt.saude.cuiaba.e_patrimonio.resources.Res
 import br.gov.mt.saude.cuiaba.e_patrimonio.resources.baixa
 import br.gov.mt.saude.cuiaba.e_patrimonio.resources.brasao_mt
@@ -112,6 +114,8 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.MtFlagAccentBar
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.ServerConfigDialog
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.calculateWindowSizeClass
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.home.HomeScreen
+import br.gov.mt.saude.cuiaba.e_patrimonio.ui.imoveis.ImoveisScreen
+import br.gov.mt.saude.cuiaba.e_patrimonio.ui.imoveis.ImoveisViewModel
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.inventario.InventarioScreen
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.inventario.InventarioViewModel
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.navigation.AppSection
@@ -145,7 +149,10 @@ fun MainShell(
         CadastroViewModel(container.patrimonioRepository)
     }
     val patrimonioViewModel: PatrimonioViewModel = viewModel {
-        PatrimonioViewModel(container.patrimonioRepository, container.apiClient)
+        PatrimonioViewModel(container.patrimonioRepository, container.apiClient, container.fileStorage)
+    }
+    val imoveisViewModel: ImoveisViewModel = viewModel {
+        ImoveisViewModel(container.patrimonioRepository, container.apiClient, container.fileStorage)
     }
     val baixaViewModel: BaixaViewModel = viewModel {
         BaixaViewModel(container.patrimonioRepository)
@@ -318,6 +325,7 @@ fun MainShell(
                     isOnline = isOnline,
                     cadastroViewModel = cadastroViewModel,
                     patrimonioViewModel = patrimonioViewModel,
+                    imoveisViewModel = imoveisViewModel,
                     baixaViewModel = baixaViewModel,
                     transferenciaViewModel = transferenciaViewModel,
                     inventarioViewModel = inventarioViewModel,
@@ -407,6 +415,7 @@ private fun TabletNavigationRail(
     val primarySections = listOf(
         AppSection.HOME,
         AppSection.PATRIMONIO,
+        AppSection.IMOVEIS,
         AppSection.INVENTARIO,
         AppSection.TRANSFERENCIA,
         AppSection.BAIXA,
@@ -579,6 +588,7 @@ private fun MainNavHost(
     isOnline: Boolean,
     cadastroViewModel: CadastroViewModel,
     patrimonioViewModel: PatrimonioViewModel,
+    imoveisViewModel: ImoveisViewModel,
     baixaViewModel: BaixaViewModel,
     transferenciaViewModel: TransferenciaViewModel,
     inventarioViewModel: InventarioViewModel,
@@ -614,6 +624,14 @@ private fun MainNavHost(
                 rbacPermissions = rbacPermissions,
                 onOpenScannerForForm = { navController.navigate(ScannerRoute.create("patrimonio_form")) },
                 onOpenScannerForSearch = { navController.navigate(ScannerRoute.create("patrimonio_search")) },
+                onShowMessage = onShowMessage
+            )
+        }
+        composable(AppSection.IMOVEIS.route) {
+            ImoveisScreen(
+                viewModel = imoveisViewModel,
+                tilesBaseUrl = tilesUrl,
+                rbacPermissions = rbacPermissions,
                 onShowMessage = onShowMessage
             )
         }
@@ -848,8 +866,9 @@ private fun SyncStateModal(
 @Composable
 private fun DrawerHeader(usuario: Usuario) {
     val palette = LocalInstitutionalPalette.current
-    val decodedPhoto = remember(usuario.imagemusuario) {
-        usuario.imagemusuario?.takeIf { it.isNotBlank() }?.let { decodeBase64ImageBitmap(it) }
+    val decodedPhoto = remember(usuario.localAvatarPath, usuario.imagemusuario) {
+        usuario.localAvatarPath?.takeIf { it.isNotBlank() }?.let { decodeLocalImageBitmap(it) }
+            ?: usuario.imagemusuario?.takeIf { it.isNotBlank() }?.let { decodeBase64ImageBitmap(it) }
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -939,6 +958,11 @@ private fun DrawerHeader(usuario: Usuario) {
 @Composable
 private fun SectionIconView(section: AppSection) {
     when (section) {
+        AppSection.IMOVEIS -> Icon(
+            imageVector = Icons.Default.Map,
+            contentDescription = null,
+            modifier = Modifier.size(22.dp)
+        )
         AppSection.INVENTARIO -> Icon(
             imageVector = Icons.AutoMirrored.Filled.FactCheck,
             contentDescription = null,
@@ -972,5 +996,5 @@ private fun sectionDrawable(section: AppSection): DrawableResource? = when (sect
     AppSection.MODELO -> Res.drawable.modelo
     AppSection.BAIXA -> Res.drawable.baixa
     AppSection.TRANSFERENCIA -> Res.drawable.transferencia
-    AppSection.INVENTARIO, AppSection.SYNC_CENTER -> null
+    AppSection.IMOVEIS, AppSection.INVENTARIO, AppSection.SYNC_CENTER -> null
 }

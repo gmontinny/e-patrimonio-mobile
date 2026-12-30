@@ -1,15 +1,26 @@
 package br.gov.mt.saude.cuiaba.e_patrimonio.data.remote
 
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+
+data class HalPagedResult<T>(
+    val items: List<T>,
+    val pageNumber: Int = 0,
+    val pageSize: Int = items.size,
+    val totalElements: Long = items.size.toLong(),
+    val totalPages: Int = if (items.isEmpty()) 0 else 1,
+    val hasNext: Boolean = false
+)
 
 /**
- * Parser genérico para respostas Spring HATEOAS / HAL+JSON (`_embedded`) com fallback para array raiz.
+ * Parser genérico para respostas Spring HATEOAS / HAL+JSON (`_embedded`, `PagedModel` e array raiz).
  */
 object HalCollectionParser {
     val json: Json = Json {
@@ -19,9 +30,14 @@ object HalCollectionParser {
         explicitNulls = false
     }
 
-    fun <T> parseList(rawBody: String, itemSerializer: KSerializer<T>): List<T> {
+    fun <T> parseList(rawBody: String, itemSerializer: KSerializer<T>): List<T> =
+        parsePagedList(rawBody, itemSerializer).items
+
+    fun <T> parsePagedList(rawBody: String, itemSerializer: KSerializer<T>): HalPagedResult<T> {
         val trimmed = rawBody.trim()
-        if (trimmed.isEmpty() || trimmed == "{}" || trimmed == "[]") return emptyList()
+        if (trimmed.isEmpty() || trimmed == "{}" || trimmed == "[]") {
+            return HalPagedResult(items = emptyList())
+        }
         val root = json.parseToJsonElement(trimmed)
         val array: JsonArray? = when (root) {
             is JsonArray -> root
@@ -31,8 +47,33 @@ object HalCollectionParser {
             }
             else -> null
         }
-        if (array == null) return emptyList()
-        return array.map { element -> json.decodeFromJsonElement(itemSerializer, element) }
+        val items = array?.map { element -> json.decodeFromJsonElement(itemSerializer, element) } ?: emptyList()
+
+        if (root is JsonObject) {
+            val pageObj = root["page"] as? JsonObject
+            val linksObj = root["_links"] as? JsonObject
+            val hasNextLink = linksObj?.containsKey("next") == true
+            if (pageObj != null) {
+                val number = pageObj["number"]?.jsonPrimitive?.intOrNull ?: 0
+                val size = pageObj["size"]?.jsonPrimitive?.intOrNull ?: items.size
+                val totalElements = pageObj["totalElements"]?.jsonPrimitive?.longOrNull ?: items.size.toLong()
+                val totalPages = pageObj["totalPages"]?.jsonPrimitive?.intOrNull ?: if (items.isEmpty()) 0 else 1
+                val hasNext = hasNextLink || (totalPages > 0 && number + 1 < totalPages)
+                return HalPagedResult(
+                    items = items,
+                    pageNumber = number,
+                    pageSize = size,
+                    totalElements = totalElements,
+                    totalPages = totalPages,
+                    hasNext = hasNext
+                )
+            }
+            return HalPagedResult(
+                items = items,
+                hasNext = hasNextLink
+            )
+        }
+        return HalPagedResult(items = items)
     }
 
     fun parseProblemDetail(rawBody: String, httpStatus: Int): ProblemDetailDto? {
@@ -63,6 +104,7 @@ class ApiException(
     val httpStatus: Int,
     val problemType: String? = null,
     val problemDetail: ProblemDetailDto? = null,
+    val correlationId: String? = null,
     override val message: String
 ) : RuntimeException(message) {
 
@@ -73,7 +115,11 @@ class ApiException(
     val isRateLimited: Boolean get() = httpStatus == 429
 
     companion object {
-        fun fromResponse(httpStatus: Int, rawBody: String): ApiException {
+        fun fromResponse(
+            httpStatus: Int,
+            rawBody: String,
+            correlationId: String? = null
+        ): ApiException {
             val pd = HalCollectionParser.parseProblemDetail(rawBody, httpStatus)
             val fieldsSummary = pd?.campos?.entries?.joinToString("; ") { "${it.key}: ${it.value}" }
             val criticasSummary = pd?.criticas?.takeIf { it.isNotEmpty() }?.joinToString("; ")
@@ -98,6 +144,7 @@ class ApiException(
                 httpStatus = httpStatus,
                 problemType = pd?.type,
                 problemDetail = pd,
+                correlationId = correlationId,
                 message = friendly
             )
         }
@@ -121,6 +168,22 @@ data class RefreshRequestDto(
 data class TokenResponseDto(
     val accessToken: String,
     val refreshToken: String
+)
+
+@Serializable
+data class ForgotPasswordRequestDto(
+    val cpf: String
+)
+
+@Serializable
+data class ForgotPasswordResponseDto(
+    val message: String = ""
+)
+
+@Serializable
+data class ResetPasswordRequestDto(
+    val token: String,
+    val newPassword: String
 )
 
 @Serializable
@@ -483,4 +546,74 @@ data class RegistrarItemInventarioRequestDto(
     val bemId: String,
     val resultado: String,
     val observacao: String? = null
+)
+
+// ===================== MIDIA & ANEXOS (SILO S3) =====================
+
+@Serializable
+data class AnexoResponseDto(
+    val id: Long,
+    val bemId: String,
+    val tipoAnexo: String,
+    val descricao: String? = null,
+    val objectKey: String? = null,
+    val nomeOriginal: String = "",
+    val contentType: String = "application/octet-stream",
+    val tamanhoBytes: Long = 0,
+    val sha256: String? = null,
+    val uploadedBy: String? = null,
+    val uploadedAt: String? = null,
+    val version: Long = 0
+)
+
+// ===================== AJUSTE VALOR CONTABIL (NBC TSP 07) =====================
+
+@Serializable
+data class AjusteValorContabilResponseDto(
+    val id: Long,
+    val bemId: String,
+    val tipo: String,
+    val dataEvento: String = "",
+    val valorContabilAnterior: Double = 0.0,
+    val valorNovo: Double = 0.0,
+    val diferenca: Double = 0.0,
+    val novaVidaUtilMeses: Int? = null,
+    val novoValorResidual: Double? = null,
+    val processoAdministrativo: String = "",
+    val laudoAvaliacao: String = "",
+    val responsavelTecnico: String = "",
+    val usuarioId: String? = null,
+    val criadoEm: String? = null,
+    val version: Long = 0
+)
+
+// ===================== BENS IMOVEIS (POSTGIS MULTIPOLYGON) =====================
+
+@Serializable
+data class ImovelResponseDto(
+    val bemId: String,
+    val tipoImovel: String = "TERRENO",
+    val depreciavelPadrao: Boolean = false,
+    val matriculaCartorio: String? = null,
+    val cartorioRegistro: String? = null,
+    val comarca: String? = null,
+    val inscricaoImobiliaria: String? = null,
+    val codigoCar: String? = null,
+    val codigoSigef: String? = null,
+    val situacaoFundiaria: String = "REGULARIZADO",
+    val enderecoCompleto: String = "",
+    val municipioIbge: String? = null,
+    val areaTerrenoM2: Double? = null,
+    val areaConstruidaM2: Double? = null,
+    val areaGeodesicaM2: Double? = null,
+    val geometria: JsonElement? = null,
+    val version: Long = 0
+)
+
+@Serializable
+data class SobreposicaoImovelResponseDto(
+    val bemIdSobreposto: String,
+    val matriculaCartorio: String? = null,
+    val enderecoCompleto: String = "",
+    val areaIntersecaoM2: Double = 0.0
 )

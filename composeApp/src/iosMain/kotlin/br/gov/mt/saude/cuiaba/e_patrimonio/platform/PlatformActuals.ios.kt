@@ -46,6 +46,7 @@ import androidx.compose.ui.viewinterop.UIKitView
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import br.gov.mt.saude.cuiaba.e_patrimonio.db.EPatrimonioDatabase
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.util.MediaHashUtils
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
@@ -87,13 +88,20 @@ import platform.AVFoundation.authorizationStatusForMediaType
 import platform.AVFoundation.hasTorch
 import platform.AVFoundation.requestAccessForMediaType
 import platform.AVFoundation.torchMode
+import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateFormatter
+import platform.Foundation.NSFileManager
 import platform.Foundation.NSLocale
+import platform.Foundation.NSURL
+import platform.Foundation.NSUUID
 import platform.Foundation.NSUserDefaults
+import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
+import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.timeIntervalSince1970
+import platform.Foundation.writeToFile
 import platform.UIKit.UIView
 import platform.darwin.NSObject
 import platform.darwin.dispatch_get_main_queue
@@ -105,7 +113,7 @@ actual class DatabaseDriverFactory actual constructor(private val context: Platf
     actual fun createDriver(): SqlDriver =
         NativeSqliteDriver(
             schema = EPatrimonioDatabase.Schema,
-            name = "e_patrimonio_v2.db"
+            name = "e_patrimonio_v3.db"
         )
 }
 
@@ -159,6 +167,64 @@ actual fun createPlatformHttpClient(): HttpClient = HttpClient(Darwin) {
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
+actual class PlatformFileStorage actual constructor(private val context: PlatformContext) {
+    private val fileManager = NSFileManager.defaultManager
+
+    private fun baseMediaPath(): String {
+        val urls = fileManager.URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask)
+        val appSupport = (urls.firstOrNull() as? NSURL)?.path ?: NSTemporaryDirectoryFallback()
+        val mediaDir = "$appSupport/media"
+        fileManager.createDirectoryAtPath(mediaDir, withIntermediateDirectories = true, attributes = null, error = null)
+        return mediaDir
+    }
+
+    private fun NSTemporaryDirectoryFallback(): String = "/tmp/epatrimonio"
+
+    actual fun saveMediaBytes(
+        subDirectory: String,
+        fileName: String,
+        bytes: ByteArray,
+        contentType: String
+    ): CapturedMediaFile {
+        val safeDir = subDirectory.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "geral" }
+        val dirPath = "${baseMediaPath()}/$safeDir"
+        fileManager.createDirectoryAtPath(dirPath, withIntermediateDirectories = true, attributes = null, error = null)
+        val safeName = MediaHashUtils.sanitizeFileName(fileName)
+        val fullPath = "$dirPath/$safeName"
+        val nsData = bytes.usePinned { pinned ->
+            NSData.create(bytes = pinned.addressOf(0), length = bytes.size.toULong())
+        }
+        nsData.writeToFile(fullPath, atomically = true)
+        val sha = MediaHashUtils.sha256Hex(bytes)
+        return CapturedMediaFile(
+            localFilePath = fullPath,
+            fileName = safeName,
+            contentType = contentType.ifBlank { MediaHashUtils.inferContentTypeFromFileName(safeName) },
+            sizeBytes = bytes.size.toLong(),
+            sha256 = sha
+        )
+    }
+
+    actual fun readMediaBytes(localFilePath: String): ByteArray? = runCatching {
+        val nsData = NSData.dataWithContentsOfFile(localFilePath) ?: return null
+        val size = nsData.length.toInt()
+        if (size <= 0) return null
+        ByteArray(size).also { bytes ->
+            bytes.usePinned { pinned ->
+                memcpy(pinned.addressOf(0), nsData.bytes, nsData.length)
+            }
+        }
+    }.getOrNull()
+
+    actual fun fileExists(localFilePath: String): Boolean =
+        fileManager.fileExistsAtPath(localFilePath)
+
+    actual fun deleteMediaFile(localFilePath: String): Boolean = runCatching {
+        fileManager.removeItemAtPath(localFilePath, error = null)
+    }.getOrDefault(false)
+}
+
 actual fun currentDateDdMmYyyy(): String {
     val formatter = NSDateFormatter().apply {
         dateFormat = "dd/MM/yyyy"
@@ -186,12 +252,26 @@ actual fun currentTimeHhMmSs(): String {
 actual fun currentEpochMillis(): Long =
     (NSDate().timeIntervalSince1970 * 1000.0).toLong()
 
+actual fun generateCorrelationId(): String = NSUUID().UUIDString().lowercase()
+
 actual fun isNetworkAvailable(context: PlatformContext): Boolean = true
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun decodeBase64ImageBitmap(base64: String): ImageBitmap? = runCatching {
     val cleanBase64 = base64.substringAfter("base64,", base64)
     val nsData = NSData.create(base64EncodedString = cleanBase64, options = 0uL) ?: return null
+    val size = nsData.length.toInt()
+    if (size <= 0) return null
+    val bytes = ByteArray(size)
+    bytes.usePinned { pinned ->
+        memcpy(pinned.addressOf(0), nsData.bytes, nsData.length)
+    }
+    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+}.getOrNull()
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun decodeLocalImageBitmap(localFilePath: String): ImageBitmap? = runCatching {
+    val nsData = NSData.dataWithContentsOfFile(localFilePath) ?: return null
     val size = nsData.length.toInt()
     if (size <= 0) return null
     val bytes = ByteArray(size)
@@ -449,7 +529,8 @@ actual fun PlatformGpsCaptureButton(
 
 @Composable
 actual fun PlatformPhotoCaptureDialog(
-    onPhotoCaptured: (base64Jpeg: String) -> Unit,
+    filePrefix: String,
+    onPhotoCaptured: (CapturedMediaFile) -> Unit,
     onDismiss: () -> Unit
 ) {
     androidx.compose.material3.AlertDialog(
@@ -465,6 +546,21 @@ actual fun PlatformPhotoCaptureDialog(
 }
 
 @Composable
+actual fun PlatformDocumentPickerButton(
+    label: String,
+    enabled: Boolean,
+    onDocumentPicked: (CapturedMediaFile) -> Unit,
+    onError: (String) -> Unit
+) {
+    androidx.compose.material3.OutlinedButton(
+        onClick = { onError("Seleção de documentos disponível no Android Tablet.") },
+        enabled = enabled
+    ) {
+        Text(label)
+    }
+}
+
+@Composable
 actual fun PlatformMapLibreView(
     tilesBaseUrl: String,
     centerLatitude: Double,
@@ -472,6 +568,8 @@ actual fun PlatformMapLibreView(
     initialZoom: Double,
     pins: List<br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapPin>,
     route: br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapRoute?,
+    polygonsGeoJson: String?,
+    walkVertices: List<br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint>,
     interactiveSelection: Boolean,
     onMapTap: ((br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint) -> Unit)?,
     modifier: Modifier
@@ -494,6 +592,13 @@ actual fun PlatformMapLibreView(
                 text = "Centro: ${br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator.formatPair(centerLatitude, centerLongitude)} • Marcadores: ${pins.size}",
                 style = MaterialTheme.typography.bodySmall
             )
+            if (!polygonsGeoJson.isNullOrBlank()) {
+                Text(
+                    text = "Polígonos GeoJSON carregados (${walkVertices.size} vértice(s) GPS)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
             Text(
                 text = "Servidor Tiles: $tilesBaseUrl",
                 style = MaterialTheme.typography.labelSmall,

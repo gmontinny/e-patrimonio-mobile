@@ -1,6 +1,9 @@
 package br.gov.mt.saude.cuiaba.e_patrimonio.data.local
 
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.AjusteValorContabil
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Baixa
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.BemAnexo
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.BemImovel
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Ente
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Fornecedor
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Grupo
@@ -20,7 +23,10 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.TermoResponsabilidade
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Transferencia
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.UnidadeGestora
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Usuario
+import br.gov.mt.saude.cuiaba.epatrimonio.db.Ajuste_valor_contabil as DbAjusteValor
 import br.gov.mt.saude.cuiaba.epatrimonio.db.Baixa as DbBaixa
+import br.gov.mt.saude.cuiaba.epatrimonio.db.Bem_anexo as DbBemAnexo
+import br.gov.mt.saude.cuiaba.epatrimonio.db.Bem_imovel as DbBemImovel
 import br.gov.mt.saude.cuiaba.epatrimonio.db.Ente as DbEnte
 import br.gov.mt.saude.cuiaba.epatrimonio.db.Fornecedor as DbFornecedor
 import br.gov.mt.saude.cuiaba.epatrimonio.db.Grupo as DbGrupo
@@ -47,6 +53,7 @@ fun DbUsuario.toModel() = Usuario(
     cpfusuario = cpfusuario,
     emailusuario = emailusuario,
     imagemusuario = imagemusuario,
+    localAvatarPath = local_avatar_path,
     statususuario = statususuario.toInt(),
     tipousuario = tipousuario.toInt(),
     datausuario = datausuario,
@@ -173,6 +180,10 @@ fun DbPatrimonio.toModel() = Patrimonio(
     statusbaixa = statusbaixa.toInt(),
     obspatrimonio = obspatrimonio,
     imagem = imagem,
+    localFilePath = local_file_path,
+    remoteObjectKey = remote_object_key,
+    sha256 = sha256,
+    mediaSyncStatus = media_sync_status,
     latitude = latitude,
     longitude = longitude,
     situacaoApi = situacao_api,
@@ -256,10 +267,68 @@ fun DbInventarioItem.toModel() = InventarioItem(
     observacao = observacao,
     latitude = latitude,
     longitude = longitude,
-    fotoBase64 = foto_base64,
+    fotoLocalPath = foto_local_path,
+    fotoSha256 = foto_sha256,
     registradoEm = registrado_em,
     version = version,
     flag = flag.toInt()
+)
+
+fun DbBemAnexo.toModel() = BemAnexo(
+    id = idanexo,
+    remoteId = remote_id,
+    bemId = idpatrimonio,
+    tipoAnexo = tipo_anexo,
+    descricao = descricao,
+    nomeOriginal = nome_original,
+    contentType = content_type,
+    tamanhoBytes = tamanho_bytes,
+    localFilePath = local_file_path,
+    remoteObjectKey = remote_object_key,
+    sha256 = sha256,
+    mediaSyncStatus = media_sync_status,
+    uploadedBy = uploaded_by,
+    uploadedAt = uploaded_at,
+    version = version
+)
+
+fun DbBemImovel.toModel() = BemImovel(
+    bemId = idpatrimonio,
+    tipoImovel = tipo_imovel,
+    depreciavelPadrao = depreciavel_padrao != 0L,
+    matriculaCartorio = matricula_cartorio,
+    cartorioRegistro = cartorio_registro,
+    comarca = comarca,
+    inscricaoImobiliaria = inscricao_imobiliaria,
+    codigoCar = codigo_car,
+    codigoSigef = codigo_sigef,
+    situacaoFundiaria = situacao_fundiaria,
+    enderecoCompleto = endereco_completo,
+    municipioIbge = municipio_ibge,
+    areaTerrenoM2 = area_terreno_m2,
+    areaConstruidaM2 = area_construida_m2,
+    areaGeodesicaM2 = area_geodesica_m2,
+    geojsonPoligono = geojson_poligono,
+    version = version,
+    flag = flag.toInt()
+)
+
+fun DbAjusteValor.toModel() = AjusteValorContabil(
+    id = idajuste,
+    bemId = idpatrimonio,
+    tipo = tipo,
+    dataEvento = data_evento,
+    valorContabilAnterior = valor_contabil_anterior,
+    valorNovo = valor_novo,
+    diferenca = diferenca,
+    novaVidaUtilMeses = nova_vida_util_meses?.toInt(),
+    novoValorResidual = novo_valor_residual,
+    processoAdministrativo = processo_administrativo,
+    laudoAvaliacao = laudo_avaliacao,
+    responsavelTecnico = responsavel_tecnico,
+    usuarioId = usuario_id,
+    criadoEm = criado_em,
+    version = version
 )
 
 fun DbSyncQueue.toModel() = SyncQueueItem(
@@ -272,6 +341,7 @@ fun DbSyncQueue.toModel() = SyncQueueItem(
     status = status,
     errorMessage = error_message,
     httpStatus = http_status?.toInt(),
+    correlationId = correlation_id,
     createdAt = created_at,
     updatedAt = updated_at
 )

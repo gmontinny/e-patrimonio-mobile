@@ -22,10 +22,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
@@ -61,6 +64,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import br.gov.mt.saude.cuiaba.e_patrimonio.config.AppEnvConfig
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.BemAnexo
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Ente
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Fornecedor
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Grupo
@@ -79,15 +83,20 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapPin
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ClassificacaoInservibilidade
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.EstadoConservacao
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.MediaSyncStatus
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ModalidadeBaixa
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.RbacPermissions
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoPatrimonio
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoTransferencia
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.TipoAjusteValor
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.TipoAnexo
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.TipoIncorporacao
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.CapturedMediaFile
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformDocumentPickerButton
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformGpsCaptureButton
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformMapLibreView
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformPhotoCaptureDialog
-import br.gov.mt.saude.cuiaba.e_patrimonio.platform.decodeBase64ImageBitmap
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.decodeLocalImageBitmap
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.ConfirmActionDialog
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.DropdownSelector
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.EmptyListState
@@ -168,6 +177,9 @@ fun PatrimonioScreen(
         onSalvarCoordenadaLocal = viewModel::salvarCoordenadaNoLocalSelecionado,
         onFotoCapturada = viewModel::onFotoCapturada,
         onRemoverFoto = viewModel::onRemoverFoto,
+        onAdicionarAnexo = viewModel::adicionarAnexo,
+        onBaixarAnexoOffline = viewModel::baixarAnexoOffline,
+        onRemoverAnexo = viewModel::removerAnexo,
         onEmitirTermo = viewModel::emitirTermo,
         onEncerrarTermo = viewModel::encerrarTermo,
         onSalvar = viewModel::salvar,
@@ -230,8 +242,11 @@ fun PatrimonioScreenContent(
     onDepreciavelChanged: (Boolean) -> Unit = {},
     onCoordenadaCapturada: (GeoPoint) -> Unit = {},
     onSalvarCoordenadaLocal: () -> Unit = {},
-    onFotoCapturada: (String) -> Unit = {},
+    onFotoCapturada: (CapturedMediaFile) -> Unit = {},
     onRemoverFoto: () -> Unit = {},
+    onAdicionarAnexo: (CapturedMediaFile, TipoAnexo, String) -> Unit = { _, _, _ -> },
+    onBaixarAnexoOffline: (BemAnexo) -> Unit = {},
+    onRemoverAnexo: (BemAnexo) -> Unit = {},
     onEmitirTermo: (guardiaoUserId: String, guardiaoNome: String) -> Unit = { _, _ -> },
     onEncerrarTermo: (TermoResponsabilidade) -> Unit = {},
     onError: (String) -> Unit = {}
@@ -244,9 +259,10 @@ fun PatrimonioScreenContent(
 
     if (showPhotoDialog) {
         PlatformPhotoCaptureDialog(
-            onPhotoCaptured = { base64 ->
+            filePrefix = "bem_${form.numeroPatrimonio.ifBlank { "novo" }}",
+            onPhotoCaptured = { media ->
                 showPhotoDialog = false
-                onFotoCapturada(base64)
+                onFotoCapturada(media)
             },
             onDismiss = { showPhotoDialog = false }
         )
@@ -352,10 +368,18 @@ fun PatrimonioScreenContent(
     }
 
     val detailWorkspacePane: @Composable () -> Unit = {
-        val tabs = listOf("Dados", "Mapa / GPS", "Termos", "Transferências", "Depreciação", "Baixa")
+        val tabs = listOf(
+            "Dados",
+            "Anexos (${extras.anexos.size})",
+            "Mapa / GPS",
+            "Termos",
+            "Transferências",
+            "Depreciação & Ajustes",
+            "Baixa"
+        )
         Column(modifier = Modifier.fillMaxSize()) {
             ScrollableTabRow(
-                selectedTabIndex = detailSubTab,
+                selectedTabIndex = detailSubTab.coerceAtMost(tabs.lastIndex),
                 edgePadding = 12.dp
             ) {
                 tabs.forEachIndexed { index, title ->
@@ -408,7 +432,17 @@ fun PatrimonioScreenContent(
                     onError = onError
                 )
 
-                1 -> PatrimonioMapaTab(
+                1 -> PatrimonioAnexosTab(
+                    form = form,
+                    extras = extras,
+                    canWrite = canWrite,
+                    onAdicionarAnexo = onAdicionarAnexo,
+                    onBaixarAnexoOffline = onBaixarAnexoOffline,
+                    onRemoverAnexo = onRemoverAnexo,
+                    onError = onError
+                )
+
+                2 -> PatrimonioMapaTab(
                     form = form,
                     allPatrimonios = patrimonios,
                     tilesBaseUrl = tilesBaseUrl,
@@ -417,7 +451,7 @@ fun PatrimonioScreenContent(
                     onError = onError
                 )
 
-                2 -> PatrimonioTermosTab(
+                3 -> PatrimonioTermosTab(
                     bemId = form.numeroPatrimonio,
                     termos = extras.termos,
                     canWrite = canWrite && !form.isReadOnlyBaixado,
@@ -425,9 +459,9 @@ fun PatrimonioScreenContent(
                     onEncerrarTermo = onEncerrarTermo
                 )
 
-                3 -> PatrimonioTransferenciasTab(extras = extras)
-                4 -> PatrimonioDepreciacaoTab(extras = extras)
-                5 -> PatrimonioBaixaTab(form = form, extras = extras)
+                4 -> PatrimonioTransferenciasTab(extras = extras)
+                5 -> PatrimonioDepreciacaoTab(extras = extras)
+                6 -> PatrimonioBaixaTab(form = form, extras = extras)
             }
         }
     }
@@ -662,7 +696,7 @@ private fun PatrimonioDadosTab(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // Foto & GPS rápidos
+        // Foto & GPS rápidos (Silo S3 Offline-First — sem Base64)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -675,7 +709,7 @@ private fun PatrimonioDadosTab(
             ) {
                 Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (form.imagemBase64 == null) "Fotografar Bem" else "Trocar Foto")
+                Text(if (form.localFilePath == null && form.remoteObjectKey == null) "Fotografar Bem" else "Trocar Foto")
             }
 
             PlatformGpsCaptureButton(
@@ -695,29 +729,84 @@ private fun PatrimonioDadosTab(
             )
         }
 
-        val bitmap = remember(form.imagemBase64) {
-            form.imagemBase64?.takeIf { it.isNotBlank() }?.let { decodeBase64ImageBitmap(it) }
-        }
-        if (bitmap != null) {
-            Card(shape = RoundedCornerShape(12.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Image(
-                        bitmap = bitmap,
-                        contentDescription = "Foto do bem patrimonial",
+        if (form.imagemLoading) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text("Baixando foto do Silo S3...", style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
+            val bitmap = remember(form.localFilePath) {
+                form.localFilePath?.takeIf { it.isNotBlank() }?.let { decodeLocalImageBitmap(it) }
+            }
+            if (bitmap != null || !form.remoteObjectKey.isNullOrBlank()) {
+                Card(shape = RoundedCornerShape(12.dp)) {
+                    Row(
                         modifier = Modifier
-                            .size(84.dp)
-                            .clip(RoundedCornerShape(10.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                    if (editable) {
-                        TextButton(onClick = onRemoverFoto) {
-                            Text("Remover foto", color = MaterialTheme.colorScheme.error)
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap,
+                                    contentDescription = "Foto do bem patrimonial",
+                                    modifier = Modifier
+                                        .size(84.dp)
+                                        .clip(RoundedCornerShape(10.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Foto Principal (Silo S3)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                val (statusLabel, bgColor, fgColor) = when (form.mediaSyncStatus) {
+                                    MediaSyncStatus.SYNCED -> Triple(
+                                        "Sincronizada no Silo",
+                                        MaterialTheme.colorScheme.secondaryContainer,
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    MediaSyncStatus.PENDING_UPLOAD -> Triple(
+                                        "Pendente de envio (Offline)",
+                                        MaterialTheme.colorScheme.tertiaryContainer,
+                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    MediaSyncStatus.ERROR -> Triple(
+                                        "Erro no envio",
+                                        MaterialTheme.colorScheme.errorContainer,
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    else -> Triple(
+                                        "Cache local",
+                                        MaterialTheme.colorScheme.surfaceVariant,
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                StatusBadge(text = statusLabel, containerColor = bgColor, contentColor = fgColor)
+                                form.sha256?.take(16)?.let { hash ->
+                                    Text(
+                                        text = "SHA-256: $hash...",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        if (editable) {
+                            TextButton(onClick = onRemoverFoto) {
+                                Text("Remover", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -1229,6 +1318,242 @@ private fun PatrimonioTransferenciasTab(extras: PatrimonioExtrasState) {
 }
 
 @Composable
+private fun PatrimonioAnexosTab(
+    form: PatrimonioFormState,
+    extras: PatrimonioExtrasState,
+    canWrite: Boolean,
+    onAdicionarAnexo: (CapturedMediaFile, TipoAnexo, String) -> Unit,
+    onBaixarAnexoOffline: (BemAnexo) -> Unit,
+    onRemoverAnexo: (BemAnexo) -> Unit,
+    onError: (String) -> Unit
+) {
+    var selectedTipo by remember { mutableStateOf(TipoAnexo.NOTA_FISCAL) }
+    var descricao by remember { mutableStateOf("") }
+    var showCameraForAnexo by remember { mutableStateOf(false) }
+
+    if (showCameraForAnexo) {
+        PlatformPhotoCaptureDialog(
+            filePrefix = "anexo_${form.numeroPatrimonio.ifBlank { "bem" }}",
+            onPhotoCaptured = { media ->
+                showCameraForAnexo = false
+                onAdicionarAnexo(media, selectedTipo, descricao)
+                descricao = ""
+            },
+            onDismiss = { showCameraForAnexo = false }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (form.numeroPatrimonio.isBlank()) {
+            EmptyListState("Selecione ou salve um patrimônio para gerenciar anexos no Silo S3.")
+            return
+        }
+
+        if (canWrite) {
+            Card(shape = RoundedCornerShape(12.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Juntar Anexo Documental (Silo S3 — até 10 MB)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Permitido inclusive em bens baixados (juntada de laudos, B.O. ou sindicâncias). Documentos probatórios são imutáveis após envio.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    DropdownSelector(
+                        label = "Classificação do Anexo",
+                        items = TipoAnexo.entries,
+                        selectedItem = selectedTipo,
+                        itemLabel = { if (it.isProbatorio) "${it.label} (Probatório)" else it.label },
+                        onItemSelected = { selectedTipo = it }
+                    )
+                    OutlinedTextField(
+                        value = descricao,
+                        onValueChange = { descricao = it },
+                        label = { Text("Descrição / Referência (opcional)") },
+                        placeholder = { Text("Ex.: NF-e 45920 ou Vistoria de campo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PlatformDocumentPickerButton(
+                            label = "Selecionar PDF/Img",
+                            enabled = true,
+                            onDocumentPicked = { media ->
+                                onAdicionarAnexo(media, selectedTipo, descricao)
+                                descricao = ""
+                            },
+                            onError = onError
+                        )
+                        OutlinedButton(
+                            onClick = { showCameraForAnexo = true },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Foto Câmera")
+                        }
+                    }
+                }
+            }
+        }
+
+        if (extras.anexosLoading) {
+            Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+        }
+
+        if (extras.anexos.isEmpty()) {
+            EmptyListState("Nenhum anexo vinculado a este bem.")
+        } else {
+            extras.anexos.forEach { anexo ->
+                val tipo = TipoAnexo.fromApi(anexo.tipoAnexo)
+                val bloqueado = form.isReadOnlyBaixado || tipo.isProbatorio
+                val isImage = anexo.contentType.startsWith("image/", ignoreCase = true)
+                val thumb = remember(anexo.localFilePath, isImage) {
+                    if (isImage) anexo.localFilePath?.let { decodeLocalImageBitmap(it) } else null
+                }
+
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                if (thumb != null) {
+                                    Image(
+                                        bitmap = thumb,
+                                        contentDescription = anexo.nomeOriginal,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Description,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = anexo.nomeOriginal,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "${tipo.label} • ${formatBytes(anexo.tamanhoBytes)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            StatusBadge(
+                                text = when (anexo.mediaSyncStatus) {
+                                    MediaSyncStatus.SYNCED -> "Silo OK"
+                                    MediaSyncStatus.PENDING_UPLOAD -> "Pendente"
+                                    MediaSyncStatus.ERROR -> "Erro"
+                                    else -> anexo.mediaSyncStatus
+                                },
+                                containerColor = when (anexo.mediaSyncStatus) {
+                                    MediaSyncStatus.SYNCED -> MaterialTheme.colorScheme.secondaryContainer
+                                    MediaSyncStatus.ERROR -> MaterialTheme.colorScheme.errorContainer
+                                    else -> MaterialTheme.colorScheme.tertiaryContainer
+                                },
+                                contentColor = when (anexo.mediaSyncStatus) {
+                                    MediaSyncStatus.SYNCED -> MaterialTheme.colorScheme.onSecondaryContainer
+                                    MediaSyncStatus.ERROR -> MaterialTheme.colorScheme.onErrorContainer
+                                    else -> MaterialTheme.colorScheme.onTertiaryContainer
+                                }
+                            )
+                        }
+
+                        if (!anexo.descricao.isNullOrBlank()) {
+                            Text(anexo.descricao, style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = buildString {
+                                    if (!anexo.sha256.isNullOrBlank()) append("SHA-256: ${anexo.sha256.take(12)}...")
+                                    if (!anexo.localFilePath.isNullOrBlank()) {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("Em cache offline")
+                                    }
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (anexo.localFilePath.isNullOrBlank() && anexo.remoteId != null) {
+                                    TextButton(onClick = { onBaixarAnexoOffline(anexo) }) {
+                                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Baixar Cache")
+                                    }
+                                }
+                                if (canWrite && !bloqueado) {
+                                    IconButton(onClick = { onRemoverAnexo(anexo) }) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Remover anexo",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                } else if (bloqueado) {
+                                    Icon(
+                                        Icons.Default.Lock,
+                                        contentDescription = "Documento probatório imutável",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(8.dp).size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> "${((bytes * 10) / (1024L * 1024L)) / 10.0} MB"
+    bytes >= 1024L -> "${bytes / 1024L} KB"
+    else -> "$bytes B"
+}
+
+@Composable
 private fun PatrimonioDepreciacaoTab(extras: PatrimonioExtrasState) {
     Column(
         modifier = Modifier
@@ -1259,6 +1584,88 @@ private fun PatrimonioDepreciacaoTab(extras: PatrimonioExtrasState) {
                 }
             }
         }
+
+        // Eventos Contábeis — Reavaliação & Impairment (NBC TSP 07)
+        Text(
+            text = "Ajustes Contábeis — Reavaliação & Impairment (NBC TSP 07)",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
+        if (extras.ajustesValor.isEmpty()) {
+            Text(
+                text = "Nenhum evento de reavaliação, impairment ou reversão registrado para este bem.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            extras.ajustesValor.forEach { ajuste ->
+                val tipo = TipoAjusteValor.fromApi(ajuste.tipo)
+                val isImpairment = tipo == TipoAjusteValor.IMPAIRMENT
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = tipo.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            StatusBadge(
+                                text = ajuste.dataEvento,
+                                containerColor = if (isImpairment) MaterialTheme.colorScheme.errorContainer
+                                else MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = if (isImpairment) MaterialTheme.colorScheme.onErrorContainer
+                                else MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        Text(
+                            text = "Anterior: R$ ${ajuste.valorContabilAnterior}  →  Novo: R$ ${ajuste.valorNovo} (Δ R$ ${ajuste.diferenca})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isImpairment) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                        if (ajuste.novaVidaUtilMeses != null || ajuste.novoValorResidual != null) {
+                            Text(
+                                text = buildString {
+                                    ajuste.novaVidaUtilMeses?.let { append("Nova vida útil: $it meses") }
+                                    ajuste.novoValorResidual?.let {
+                                        if (isNotEmpty()) append(" • ")
+                                        append("Novo residual: R$ $it")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Text(
+                            text = "Processo: ${ajuste.processoAdministrativo} • Laudo: ${ajuste.laudoAvaliacao}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (ajuste.responsavelTecnico.isNotBlank()) {
+                            Text(
+                                text = "Resp. Técnico: ${ajuste.responsavelTecnico}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+        Text(
+            text = "Histórico / Simulação de Depreciação",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold
+        )
 
         if (!extras.depreciacaoInfo.isNullOrBlank()) {
             Text(

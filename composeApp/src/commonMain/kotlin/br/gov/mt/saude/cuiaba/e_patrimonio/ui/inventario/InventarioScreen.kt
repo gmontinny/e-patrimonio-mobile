@@ -93,9 +93,10 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ResultadoInventario
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoPatrimonio
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.CapturedMediaFile
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformGpsCaptureButton
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformPhotoCaptureDialog
-import br.gov.mt.saude.cuiaba.e_patrimonio.platform.decodeBase64ImageBitmap
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.decodeLocalImageBitmap
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.AdaptiveWindowSizeClass
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.ConfirmActionDialog
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.DropdownSelector
@@ -186,7 +187,7 @@ fun InventarioScreenContent(
     onRegistroAutomaticoChange: (Boolean) -> Unit,
     onFiltroResultadoChange: (ResultadoInventario?) -> Unit,
     onCoordenadaCapturada: (GeoPoint) -> Unit,
-    onFotoCapturada: (String) -> Unit,
+    onFotoCapturada: (CapturedMediaFile) -> Unit,
     onRemoverFoto: () -> Unit,
     onRegistrarConferencia: () -> Unit,
     onLimparLeitura: () -> Unit,
@@ -227,9 +228,10 @@ fun InventarioScreenContent(
 
     if (showPhotoDialog) {
         PlatformPhotoCaptureDialog(
-            onPhotoCaptured = { base64 ->
+            filePrefix = "inv_${coletor.codigoInput.ifBlank { "item" }}",
+            onPhotoCaptured = { media ->
                 showPhotoDialog = false
-                onFotoCapturada(base64)
+                onFotoCapturada(media)
             },
             onDismiss = { showPhotoDialog = false }
         )
@@ -726,7 +728,7 @@ private fun ColetorPane(
                         OutlinedButton(onClick = onOpenPhoto) {
                             Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (coletor.fotoBase64 != null) "Trocar Foto" else "Anexar Foto")
+                            Text(if (coletor.fotoLocalPath != null) "Trocar Foto" else "Anexar Foto")
                         }
                     }
 
@@ -749,8 +751,8 @@ private fun ColetorPane(
                         }
                     }
 
-                    coletor.fotoBase64?.let { b64 ->
-                        val bitmap = remember(b64) { decodeBase64ImageBitmap(b64) }
+                    coletor.fotoLocalPath?.let { path ->
+                        val bitmap = remember(path) { decodeLocalImageBitmap(path) }
                         if (bitmap != null) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -893,7 +895,7 @@ private fun ColetorPane(
                                             if (item.latitude != null && item.longitude != null) {
                                                 append(" • GPS ok")
                                             }
-                                            if (!item.fotoBase64.isNullOrBlank()) {
+                                            if (!item.fotoLocalPath.isNullOrBlank()) {
                                                 append(" • Foto")
                                             }
                                         },

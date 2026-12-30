@@ -7,7 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.location.LocationManager
-import android.util.Base64
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
@@ -24,12 +24,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
@@ -68,6 +68,7 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapPin
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.MapRoute
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.util.MediaHashUtils
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -89,6 +90,7 @@ import org.maplibre.android.offline.OfflineRegionStatus
 import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -232,11 +234,13 @@ private fun fallbackLocationManager(
 
 @Composable
 actual fun PlatformPhotoCaptureDialog(
-    onPhotoCaptured: (base64Jpeg: String) -> Unit,
+    filePrefix: String,
+    onPhotoCaptured: (CapturedMediaFile) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val fileStorage = remember(context) { PlatformFileStorage(PlatformContext(context)) }
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -345,11 +349,19 @@ actual fun PlatformPhotoCaptureDialog(
                                     executor,
                                     object : ImageCapture.OnImageCapturedCallback() {
                                         override fun onCaptureSuccess(image: ImageProxy) {
-                                            val base64 = compressImageProxyToBase64Jpeg(image)
+                                            val jpegBytes = compressImageProxyToJpegBytes(image)
                                             image.close()
                                             capturing = false
-                                            if (base64 != null) {
-                                                onPhotoCaptured(base64)
+                                            if (jpegBytes != null) {
+                                                val safePrefix = MediaHashUtils.sanitizeFileName(filePrefix, "bem")
+                                                val fileName = "${safePrefix}_${System.currentTimeMillis()}.jpg"
+                                                val saved = fileStorage.saveMediaBytes(
+                                                    subDirectory = "fotos",
+                                                    fileName = fileName,
+                                                    bytes = jpegBytes,
+                                                    contentType = "image/jpeg"
+                                                )
+                                                onPhotoCaptured(saved)
                                             } else {
                                                 errorMsg = "Falha ao comprimir a imagem capturada."
                                             }
@@ -375,7 +387,7 @@ actual fun PlatformPhotoCaptureDialog(
                                 Icon(Icons.Default.CameraAlt, contentDescription = null)
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(if (capturing) "Processando JPEG..." else "Capturar Foto (<= 2 MB)")
+                            Text(if (capturing) "Salvando arquivo..." else "Capturar Foto (<= 2 MB)")
                         }
                     }
                 }
@@ -385,8 +397,9 @@ actual fun PlatformPhotoCaptureDialog(
 }
 
 private const val MAX_JPEG_BYTES = 2 * 1024 * 1024 // 2 MB
+private const val MAX_ANEXO_BYTES = 10 * 1024 * 1024 // 10 MB
 
-private fun compressImageProxyToBase64Jpeg(image: ImageProxy): String? = runCatching {
+private fun compressImageProxyToJpegBytes(image: ImageProxy): ByteArray? = runCatching {
     val buffer = image.planes[0].buffer
     val rawBytes = ByteArray(buffer.remaining())
     buffer.get(rawBytes)
@@ -418,11 +431,74 @@ private fun compressImageProxyToBase64Jpeg(image: ImageProxy): String? = runCatc
     if (scaled !== decoded) scaled.recycle()
     decoded.recycle()
 
-    Base64.encodeToString(outputBytes, Base64.NO_WRAP)
+    outputBytes
 }.getOrNull()
+
+@Composable
+actual fun PlatformDocumentPickerButton(
+    label: String,
+    enabled: Boolean,
+    onDocumentPicked: (CapturedMediaFile) -> Unit,
+    onError: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val fileStorage = remember(context) { PlatformFileStorage(PlatformContext(context)) }
+
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val resolver = context.contentResolver
+            val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            } ?: "anexo_${System.currentTimeMillis()}.pdf"
+
+            val mimeType = resolver.getType(uri) ?: MediaHashUtils.inferContentTypeFromFileName(displayName)
+            val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: throw IllegalStateException("Não foi possível ler o arquivo selecionado.")
+
+            if (bytes.isEmpty()) {
+                throw IllegalArgumentException("Arquivo selecionado está vazio.")
+            }
+            if (bytes.size > MAX_ANEXO_BYTES) {
+                throw IllegalArgumentException("Arquivo excede o limite de 10 MB permitido pelo servidor Silo.")
+            }
+
+            val saved = fileStorage.saveMediaBytes(
+                subDirectory = "anexos",
+                fileName = "${System.currentTimeMillis()}_${MediaHashUtils.sanitizeFileName(displayName)}",
+                bytes = bytes,
+                contentType = mimeType
+            )
+            onDocumentPicked(saved)
+        }.onFailure { err ->
+            onError(err.message ?: "Falha ao ler documento selecionado.")
+        }
+    }
+
+    OutlinedButton(
+        onClick = {
+            launcher.launch(arrayOf("application/pdf", "image/jpeg", "image/png", "image/webp"))
+        },
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label)
+    }
+}
 
 // ===================== MAPLIBRE NATIVE VECTOR MAP (MARTIN MT + FALLBACK OPENFREEMAP) =====================
 
+private const val POLYGONS_SOURCE_ID = "epatrimonio-imoveis-polygons-source"
+private const val POLYGONS_FILL_LAYER_ID = "epatrimonio-imoveis-polygons-fill"
+private const val POLYGONS_OUTLINE_LAYER_ID = "epatrimonio-imoveis-polygons-outline"
+private const val WALK_SOURCE_ID = "epatrimonio-walk-source"
+private const val WALK_LINE_LAYER_ID = "epatrimonio-walk-line"
+private const val WALK_VERTEX_LAYER_ID = "epatrimonio-walk-vertex"
+private const val WALK_LABEL_LAYER_ID = "epatrimonio-walk-label"
 private const val PINS_SOURCE_ID = "epatrimonio-pins-source"
 private const val ROUTE_SOURCE_ID = "epatrimonio-route-source"
 private const val ROUTE_LAYER_ID = "epatrimonio-route-layer"
@@ -438,6 +514,8 @@ actual fun PlatformMapLibreView(
     initialZoom: Double,
     pins: List<MapPin>,
     route: MapRoute?,
+    polygonsGeoJson: String?,
+    walkVertices: List<GeoPoint>,
     interactiveSelection: Boolean,
     onMapTap: ((GeoPoint) -> Unit)?,
     modifier: Modifier
@@ -491,10 +569,10 @@ actual fun PlatformMapLibreView(
         }
     }
 
-    // Atualiza camadas GeoJSON quando pins ou rota mudam
-    LaunchedEffect(pins, route, mapReadyStyle) {
+    // Atualiza camadas GeoJSON quando pins, rota, polígonos ou vértices mudam
+    LaunchedEffect(pins, route, polygonsGeoJson, walkVertices, mapReadyStyle) {
         val style = mapReadyStyle ?: return@LaunchedEffect
-        applyOverlaySources(style, pins, route)
+        applyOverlaySources(style, pins, route, polygonsGeoJson, walkVertices)
     }
 
     Box(modifier = modifier) {
@@ -522,11 +600,11 @@ actual fun PlatformMapLibreView(
                     if (map.style == null || appliedStyleKey != targetStyleKey) {
                         appliedStyleKey = targetStyleKey
                         map.setStyle(styleBuilder) { loadedStyle ->
-                            ensureOverlayLayers(loadedStyle, pins, route)
+                            ensureOverlayLayers(loadedStyle, pins, route, polygonsGeoJson, walkVertices)
                             mapReadyStyle = loadedStyle
                         }
                     } else {
-                        map.style?.let { applyOverlaySources(it, pins, route) }
+                        map.style?.let { applyOverlaySources(it, pins, route, polygonsGeoJson, walkVertices) }
                     }
 
                     if (interactiveSelection && onMapTap != null) {
@@ -608,7 +686,83 @@ actual fun PlatformMapLibreView(
     }
 }
 
-private fun ensureOverlayLayers(style: Style, pins: List<MapPin>, route: MapRoute?) {
+private fun ensureOverlayLayers(
+    style: Style,
+    pins: List<MapPin>,
+    route: MapRoute?,
+    polygonsGeoJson: String?,
+    walkVertices: List<GeoPoint>
+) {
+    // 1. Polígonos GeoJSON de Bens Imóveis (MultiPolygon / Polygon)
+    if (style.getSource(POLYGONS_SOURCE_ID) == null) {
+        style.addSource(
+            GeoJsonSource(
+                POLYGONS_SOURCE_ID,
+                GeoValidator.normalizePolygonsFeatureCollection(polygonsGeoJson)
+            )
+        )
+    }
+    if (style.getLayer(POLYGONS_FILL_LAYER_ID) == null) {
+        style.addLayer(
+            FillLayer(POLYGONS_FILL_LAYER_ID, POLYGONS_SOURCE_ID).withProperties(
+                PropertyFactory.fillColor("#1B3281"),
+                PropertyFactory.fillOpacity(0.24f)
+            )
+        )
+    }
+    if (style.getLayer(POLYGONS_OUTLINE_LAYER_ID) == null) {
+        style.addLayer(
+            LineLayer(POLYGONS_OUTLINE_LAYER_ID, POLYGONS_SOURCE_ID).withProperties(
+                PropertyFactory.lineColor("#1B3281"),
+                PropertyFactory.lineWidth(2.6f),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+    }
+
+    // 2. Caminhamento GPS de vértices (Vistoria Fundiária)
+    if (style.getSource(WALK_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(WALK_SOURCE_ID, GeoValidator.buildWalkGeoJson(walkVertices)))
+    }
+    if (style.getLayer(WALK_LINE_LAYER_ID) == null) {
+        style.addLayer(
+            LineLayer(WALK_LINE_LAYER_ID, WALK_SOURCE_ID)
+                .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("walk_line")))
+                .withProperties(
+                    PropertyFactory.lineColor("#F2A900"),
+                    PropertyFactory.lineWidth(3.0f),
+                    PropertyFactory.lineDasharray(arrayOf(2f, 1.5f))
+                )
+        )
+    }
+    if (style.getLayer(WALK_VERTEX_LAYER_ID) == null) {
+        style.addLayer(
+            CircleLayer(WALK_VERTEX_LAYER_ID, WALK_SOURCE_ID)
+                .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("walk_vertex")))
+                .withProperties(
+                    PropertyFactory.circleRadius(6.5f),
+                    PropertyFactory.circleColor("#F2A900"),
+                    PropertyFactory.circleStrokeColor("#1B3281"),
+                    PropertyFactory.circleStrokeWidth(2.0f)
+                )
+        )
+    }
+    if (style.getLayer(WALK_LABEL_LAYER_ID) == null) {
+        style.addLayer(
+            SymbolLayer(WALK_LABEL_LAYER_ID, WALK_SOURCE_ID)
+                .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("walk_vertex")))
+                .withProperties(
+                    PropertyFactory.textField(Expression.get("label")),
+                    PropertyFactory.textSize(10f),
+                    PropertyFactory.textOffset(arrayOf(0f, -1.3f)),
+                    PropertyFactory.textColor("#1B3281"),
+                    PropertyFactory.textHaloColor("#FFFFFF"),
+                    PropertyFactory.textHaloWidth(1.2f)
+                )
+        )
+    }
+
+    // 3. Rota Origem -> Destino (Transferências)
     if (style.getSource(ROUTE_SOURCE_ID) == null) {
         style.addSource(GeoJsonSource(ROUTE_SOURCE_ID, GeoValidator.buildRouteGeoJson(route)))
     }
@@ -623,6 +777,7 @@ private fun ensureOverlayLayers(style: Style, pins: List<MapPin>, route: MapRout
         )
     }
 
+    // 4. Pins de Bens e Localização Atual
     if (style.getSource(PINS_SOURCE_ID) == null) {
         style.addSource(GeoJsonSource(PINS_SOURCE_ID, GeoValidator.buildPinsGeoJson(pins)))
     }
@@ -662,11 +817,21 @@ private fun ensureOverlayLayers(style: Style, pins: List<MapPin>, route: MapRout
     }
 }
 
-private fun applyOverlaySources(style: Style, pins: List<MapPin>, route: MapRoute?) {
-    val routeSource = style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE_ID)
-    routeSource?.setGeoJson(GeoValidator.buildRouteGeoJson(route))
-    val pinsSource = style.getSourceAs<GeoJsonSource>(PINS_SOURCE_ID)
-    pinsSource?.setGeoJson(GeoValidator.buildPinsGeoJson(pins))
+private fun applyOverlaySources(
+    style: Style,
+    pins: List<MapPin>,
+    route: MapRoute?,
+    polygonsGeoJson: String?,
+    walkVertices: List<GeoPoint>
+) {
+    style.getSourceAs<GeoJsonSource>(POLYGONS_SOURCE_ID)
+        ?.setGeoJson(GeoValidator.normalizePolygonsFeatureCollection(polygonsGeoJson))
+    style.getSourceAs<GeoJsonSource>(WALK_SOURCE_ID)
+        ?.setGeoJson(GeoValidator.buildWalkGeoJson(walkVertices))
+    style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE_ID)
+        ?.setGeoJson(GeoValidator.buildRouteGeoJson(route))
+    style.getSourceAs<GeoJsonSource>(PINS_SOURCE_ID)
+        ?.setGeoJson(GeoValidator.buildPinsGeoJson(pins))
 }
 
 private suspend fun probeMartinCatalog(tilesBaseUrl: String): Boolean = withContext(Dispatchers.IO) {

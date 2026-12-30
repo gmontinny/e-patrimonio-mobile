@@ -3,7 +3,10 @@ package br.gov.mt.saude.cuiaba.e_patrimonio.data.repository
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.local.toModel
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.AjusteValorContabil
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Baixa
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.BemAnexo
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.BemImovel
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Ente
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Fornecedor
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Grupo
@@ -21,10 +24,12 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.TermoResponsabilidade
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Transferencia
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.UnidadeGestora
 import br.gov.mt.saude.cuiaba.e_patrimonio.db.EPatrimonioDatabase
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.MediaSyncStatus
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ModalidadeBaixa
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.ResultadoInventario
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoPatrimonio
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.SituacaoTransferencia
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.TipoAnexo
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.currentDateIso
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.currentTimeHhMmSs
 import kotlinx.coroutines.Dispatchers
@@ -329,7 +334,11 @@ class PatrimonioRepository(
             serialpatrimonio = patrimonio.serialpatrimonio?.trim()?.uppercase(),
             statusbaixa = patrimonio.statusbaixa.toLong(),
             obspatrimonio = patrimonio.obspatrimonio?.trim(),
-            imagem = patrimonio.imagem,
+            imagem = patrimonio.remoteObjectKey ?: patrimonio.imagem,
+            local_file_path = patrimonio.localFilePath,
+            remote_object_key = patrimonio.remoteObjectKey,
+            sha256 = patrimonio.sha256,
+            media_sync_status = patrimonio.mediaSyncStatus,
             latitude = patrimonio.latitude,
             longitude = patrimonio.longitude,
             situacao_api = apiSituacao,
@@ -345,6 +354,35 @@ class PatrimonioRepository(
             depreciavel = if (patrimonio.depreciavel) 1L else 0L,
             flag = 1L,
             version = patrimonio.version
+        )
+    }
+
+    suspend fun atualizarMidiaLocalPatrimonio(
+        bemId: String,
+        localFilePath: String?,
+        remoteObjectKey: String?,
+        sha256: String?,
+        mediaSyncStatus: String
+    ) = withContext(Dispatchers.IO) {
+        q.updatePatrimonioLocalMedia(
+            local_file_path = localFilePath,
+            remote_object_key = remoteObjectKey,
+            sha256 = sha256,
+            media_sync_status = mediaSyncStatus,
+            idpatrimonio = bemId.trim()
+        )
+    }
+
+    suspend fun marcarMidiaPatrimonioSincronizada(
+        bemId: String,
+        remoteObjectKey: String?,
+        version: Long
+    ) = withContext(Dispatchers.IO) {
+        q.markPatrimonioMediaSynced(
+            remote_object_key = remoteObjectKey,
+            value = remoteObjectKey,
+            version = version,
+            idpatrimonio = bemId.trim()
         )
     }
 
@@ -540,7 +578,8 @@ class PatrimonioRepository(
         observacao: String? = null,
         latitude: Double? = null,
         longitude: Double? = null,
-        fotoBase64: String? = null
+        fotoLocalPath: String? = null,
+        fotoSha256: String? = null
     ) = withContext(Dispatchers.IO) {
         val cleanBem = bemId.trim()
         val existing = q.selectInventarioItemByBem(inventarioId, cleanBem).executeAsOneOrNull()
@@ -554,7 +593,8 @@ class PatrimonioRepository(
                 observacao = observacao?.trim()?.takeIf { it.isNotEmpty() },
                 latitude = latitude,
                 longitude = longitude,
-                foto_base64 = fotoBase64 ?: existing.foto_base64,
+                foto_local_path = fotoLocalPath ?: existing.foto_local_path,
+                foto_sha256 = fotoSha256 ?: existing.foto_sha256,
                 registrado_em = timestamp,
                 version = existing.version,
                 flag = 1L
@@ -567,10 +607,192 @@ class PatrimonioRepository(
                 observacao = observacao?.trim()?.takeIf { it.isNotEmpty() },
                 latitude = latitude,
                 longitude = longitude,
-                foto_base64 = fotoBase64,
+                foto_local_path = fotoLocalPath,
+                foto_sha256 = fotoSha256,
                 registrado_em = timestamp,
                 flag = 1L
             )
         }
+    }
+
+    // --- Anexos Documentais (Silo S3 Offline-First) ---
+    fun observarAnexosPorPatrimonio(bemId: String): Flow<List<BemAnexo>> =
+        q.selectAnexosByPatrimonio(bemId.trim())
+            .asFlow()
+            .mapToList(Dispatchers.IO)
+            .map { list -> list.map { it.toModel() } }
+
+    suspend fun listarAnexosPorPatrimonio(bemId: String): List<BemAnexo> = withContext(Dispatchers.IO) {
+        q.selectAnexosByPatrimonio(bemId.trim()).executeAsList().map { it.toModel() }
+    }
+
+    suspend fun adicionarAnexoLocal(
+        bemId: String,
+        tipoAnexo: TipoAnexo,
+        descricao: String?,
+        nomeOriginal: String,
+        contentType: String,
+        tamanhoBytes: Long,
+        localFilePath: String,
+        sha256: String
+    ) = withContext(Dispatchers.IO) {
+        val userId = q.selectCurrentUsuario().executeAsOneOrNull()?.idusuario
+        q.insertNewBemAnexo(
+            idpatrimonio = bemId.trim(),
+            tipo_anexo = tipoAnexo.apiValue,
+            descricao = descricao?.trim()?.takeIf { it.isNotEmpty() },
+            nome_original = nomeOriginal,
+            content_type = contentType,
+            tamanho_bytes = tamanhoBytes,
+            local_file_path = localFilePath,
+            sha256 = sha256,
+            uploaded_by = userId,
+            uploaded_at = "${currentDateIso()}T${currentTimeHhMmSs()}"
+        )
+    }
+
+    suspend fun salvarAnexosRemotos(bemId: String, anexos: List<BemAnexo>) = withContext(Dispatchers.IO) {
+        val cleanBem = bemId.trim()
+        val existentes = q.selectAnexosByPatrimonio(cleanBem).executeAsList()
+        val localPathsByRemoteId = existentes.mapNotNull { row ->
+            row.remote_id?.let { rid -> row.local_file_path?.let { p -> rid to p } }
+        }.toMap()
+        val localPathsByKey = existentes.mapNotNull { row ->
+            row.remote_object_key?.let { key -> row.local_file_path?.let { p -> key to p } }
+        }.toMap()
+
+        q.transaction {
+            q.deleteSyncedBemAnexosByPatrimonio(cleanBem)
+            anexos.forEach { a ->
+                val cachedPath = a.remoteId?.let { localPathsByRemoteId[it] }
+                    ?: a.remoteObjectKey?.let { localPathsByKey[it] }
+                    ?: a.localFilePath
+                q.insertOrReplaceBemAnexo(
+                    idanexo = a.remoteId ?: a.id,
+                    remote_id = a.remoteId,
+                    idpatrimonio = cleanBem,
+                    tipo_anexo = a.tipoAnexo,
+                    descricao = a.descricao,
+                    nome_original = a.nomeOriginal,
+                    content_type = a.contentType,
+                    tamanho_bytes = a.tamanhoBytes,
+                    local_file_path = cachedPath,
+                    remote_object_key = a.remoteObjectKey,
+                    sha256 = a.sha256,
+                    media_sync_status = MediaSyncStatus.SYNCED,
+                    uploaded_by = a.uploadedBy,
+                    uploaded_at = a.uploadedAt,
+                    version = a.version
+                )
+            }
+        }
+    }
+
+    suspend fun atualizarAnexoLocalPath(anexoId: Long, localFilePath: String) = withContext(Dispatchers.IO) {
+        q.updateBemAnexoLocalPath(local_file_path = localFilePath, idanexo = anexoId)
+    }
+
+    suspend fun deletarAnexoLocal(anexoId: Long) = withContext(Dispatchers.IO) {
+        q.deleteBemAnexo(anexoId)
+    }
+
+    // --- Ajustes Contábeis (Reavaliação & Impairment NBC TSP 07) ---
+    suspend fun listarAjustesValorPorPatrimonio(bemId: String): List<AjusteValorContabil> =
+        withContext(Dispatchers.IO) {
+            q.selectAjustesValorByPatrimonio(bemId.trim()).executeAsList().map { it.toModel() }
+        }
+
+    suspend fun salvarAjustesValorRemotos(bemId: String, ajustes: List<AjusteValorContabil>) =
+        withContext(Dispatchers.IO) {
+            val cleanBem = bemId.trim()
+            q.transaction {
+                q.deleteAjustesValorByPatrimonio(cleanBem)
+                ajustes.forEach { a ->
+                    q.insertOrReplaceAjusteValor(
+                        idajuste = a.id,
+                        idpatrimonio = cleanBem,
+                        tipo = a.tipo,
+                        data_evento = a.dataEvento,
+                        valor_contabil_anterior = a.valorContabilAnterior,
+                        valor_novo = a.valorNovo,
+                        diferenca = a.diferenca,
+                        nova_vida_util_meses = a.novaVidaUtilMeses?.toLong(),
+                        novo_valor_residual = a.novoValorResidual,
+                        processo_administrativo = a.processoAdministrativo,
+                        laudo_avaliacao = a.laudoAvaliacao,
+                        responsavel_tecnico = a.responsavelTecnico,
+                        usuario_id = a.usuarioId,
+                        criado_em = a.criadoEm,
+                        version = a.version
+                    )
+                }
+            }
+        }
+
+    // --- Bens Imóveis (PostGIS MultiPolygon + Vistoria Fundiária Offline) ---
+    fun observarImoveis(): Flow<List<BemImovel>> =
+        q.selectAllBemImoveis().asFlow().mapToList(Dispatchers.IO).map { list -> list.map { it.toModel() } }
+
+    fun pesquisarImoveis(termo: String): Flow<List<BemImovel>> =
+        if (termo.isBlank()) observarImoveis()
+        else q.searchBemImoveis(termo.trim()).asFlow().mapToList(Dispatchers.IO).map { list -> list.map { it.toModel() } }
+
+    suspend fun buscarImovelPorBemId(bemId: String): BemImovel? = withContext(Dispatchers.IO) {
+        q.selectBemImovelById(bemId.trim()).executeAsOneOrNull()?.toModel()
+    }
+
+    suspend fun salvarImoveisRemotos(imoveis: List<BemImovel>) = withContext(Dispatchers.IO) {
+        val pendingIds = q.selectPendingBemImoveis().executeAsList().map { it.idpatrimonio }.toSet()
+        q.transaction {
+            q.deleteSyncedBemImoveis()
+            imoveis.forEach { im ->
+                if (im.bemId !in pendingIds) {
+                    q.insertOrReplaceBemImovel(
+                        idpatrimonio = im.bemId,
+                        tipo_imovel = im.tipoImovel,
+                        depreciavel_padrao = if (im.depreciavelPadrao) 1L else 0L,
+                        matricula_cartorio = im.matriculaCartorio,
+                        cartorio_registro = im.cartorioRegistro,
+                        comarca = im.comarca,
+                        inscricao_imobiliaria = im.inscricaoImobiliaria,
+                        codigo_car = im.codigoCar,
+                        codigo_sigef = im.codigoSigef,
+                        situacao_fundiaria = im.situacaoFundiaria,
+                        endereco_completo = im.enderecoCompleto,
+                        municipio_ibge = im.municipioIbge,
+                        area_terreno_m2 = im.areaTerrenoM2,
+                        area_construida_m2 = im.areaConstruidaM2,
+                        area_geodesica_m2 = im.areaGeodesicaM2,
+                        geojson_poligono = im.geojsonPoligono,
+                        version = im.version,
+                        flag = 0L
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun atualizarGeometriaImovelLocal(
+        bemId: String,
+        geojsonPoligono: String,
+        areaGeodesicaEstimadaM2: Double?
+    ) = withContext(Dispatchers.IO) {
+        q.updateBemImovelGeometriaLocal(
+            geojson_poligono = geojsonPoligono,
+            value = areaGeodesicaEstimadaM2,
+            idpatrimonio = bemId.trim()
+        )
+    }
+
+    suspend fun marcarImovelSincronizado(
+        bemId: String,
+        version: Long,
+        areaGeodesicaM2: Double?
+    ) = withContext(Dispatchers.IO) {
+        q.markBemImovelSynced(
+            version = version,
+            value = areaGeodesicaM2,
+            idpatrimonio = bemId.trim()
+        )
     }
 }

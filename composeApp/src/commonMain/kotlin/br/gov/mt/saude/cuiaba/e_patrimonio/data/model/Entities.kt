@@ -10,6 +10,7 @@ data class Usuario(
     @SerialName("cpfusuario") val cpfusuario: String = "",
     @SerialName("emailusuario") val emailusuario: String = "",
     @SerialName("imagemusuario") val imagemusuario: String? = null,
+    @SerialName("local_avatar_path") val localAvatarPath: String? = null,
     @SerialName("statususuario") val statususuario: Int = 1,
     @SerialName("tipousuario") val tipousuario: Int = 1,
     @SerialName("datausuario") val datausuario: String = "",
@@ -105,6 +106,10 @@ data class Patrimonio(
     @SerialName("statusbaixa") val statusbaixa: Int = 0,
     @SerialName("obspatrimonio") val obspatrimonio: String? = null,
     @SerialName("imagem") val imagem: String? = null,
+    @SerialName("local_file_path") val localFilePath: String? = null,
+    @SerialName("remote_object_key") val remoteObjectKey: String? = null,
+    @SerialName("sha256") val sha256: String? = null,
+    @SerialName("media_sync_status") val mediaSyncStatus: String = "NONE",
     @SerialName("latitude") val latitude: Double? = null,
     @SerialName("longitude") val longitude: Double? = null,
     @SerialName("situacao_api") val situacaoApi: String = "ATIVO",
@@ -237,10 +242,71 @@ data class InventarioItem(
     val observacao: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val fotoBase64: String? = null,
+    val fotoLocalPath: String? = null,
+    val fotoSha256: String? = null,
     val registradoEm: String = "",
     val version: Long = 0,
     val flag: Int = 0
+)
+
+@Serializable
+data class BemAnexo(
+    val id: Long = 0,
+    val remoteId: Long? = null,
+    val bemId: String = "",
+    val tipoAnexo: String = "OUTRO",
+    val descricao: String? = null,
+    val nomeOriginal: String = "",
+    val contentType: String = "application/octet-stream",
+    val tamanhoBytes: Long = 0,
+    val localFilePath: String? = null,
+    val remoteObjectKey: String? = null,
+    val sha256: String? = null,
+    val mediaSyncStatus: String = "PENDING_UPLOAD",
+    val uploadedBy: String? = null,
+    val uploadedAt: String? = null,
+    val version: Long = 0
+)
+
+@Serializable
+data class BemImovel(
+    val bemId: String = "",
+    val tipoImovel: String = "TERRENO",
+    val depreciavelPadrao: Boolean = false,
+    val matriculaCartorio: String? = null,
+    val cartorioRegistro: String? = null,
+    val comarca: String? = null,
+    val inscricaoImobiliaria: String? = null,
+    val codigoCar: String? = null,
+    val codigoSigef: String? = null,
+    val situacaoFundiaria: String = "REGULARIZADO",
+    val enderecoCompleto: String = "",
+    val municipioIbge: String? = null,
+    val areaTerrenoM2: Double? = null,
+    val areaConstruidaM2: Double? = null,
+    val areaGeodesicaM2: Double? = null,
+    val geojsonPoligono: String? = null,
+    val version: Long = 0,
+    val flag: Int = 0
+)
+
+@Serializable
+data class AjusteValorContabil(
+    val id: Long = 0,
+    val bemId: String = "",
+    val tipo: String = "REAVALIACAO",
+    val dataEvento: String = "",
+    val valorContabilAnterior: Double = 0.0,
+    val valorNovo: Double = 0.0,
+    val diferenca: Double = 0.0,
+    val novaVidaUtilMeses: Int? = null,
+    val novoValorResidual: Double? = null,
+    val processoAdministrativo: String = "",
+    val laudoAvaliacao: String = "",
+    val responsavelTecnico: String = "",
+    val usuarioId: String? = null,
+    val criadoEm: String? = null,
+    val version: Long = 0
 )
 
 @Serializable
@@ -254,6 +320,7 @@ data class SyncQueueItem(
     val status: String = "PENDING", // PENDING, CONFLICT, ERROR, DONE
     val errorMessage: String? = null,
     val httpStatus: Int? = null,
+    val correlationId: String? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0
 )

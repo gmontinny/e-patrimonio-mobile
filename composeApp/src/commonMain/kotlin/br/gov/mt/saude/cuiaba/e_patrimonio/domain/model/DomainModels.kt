@@ -79,6 +79,64 @@ enum class ClassificacaoInservibilidade(val apiValue: String, val label: String)
     IRRECUPERAVEL("IRRECUPERAVEL", "Irrecuperável")
 }
 
+enum class TipoAnexo(val apiValue: String, val label: String, val isProbatorio: Boolean = false) {
+    NOTA_FISCAL("NOTA_FISCAL", "Nota Fiscal"),
+    LAUDO_BAIXA("LAUDO_BAIXA", "Laudo de Baixa", isProbatorio = true),
+    BOLETIM_OCORRENCIA("BOLETIM_OCORRENCIA", "Boletim de Ocorrência", isProbatorio = true),
+    TERMO_ASSINADO("TERMO_ASSINADO", "Termo Assinado", isProbatorio = true),
+    FOTO_ADICIONAL("FOTO_ADICIONAL", "Foto Adicional / Vistoria"),
+    OUTRO("OUTRO", "Outro Documento");
+
+    companion object {
+        fun fromApi(value: String?): TipoAnexo =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: OUTRO
+    }
+}
+
+enum class TipoImovel(val apiValue: String, val label: String, val depreciavelPadrao: Boolean) {
+    TERRENO("TERRENO", "Terreno", false),
+    EDIFICACAO("EDIFICACAO", "Edificação", true),
+    GLEBA("GLEBA", "Gleba", false),
+    SALA_COMERCIAL("SALA_COMERCIAL", "Sala Comercial", true),
+    AREA_INSTITUCIONAL("AREA_INSTITUCIONAL", "Área Institucional", false);
+
+    companion object {
+        fun fromApi(value: String?): TipoImovel =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: TERRENO
+    }
+}
+
+enum class SituacaoFundiaria(val apiValue: String, val label: String) {
+    REGULARIZADO("REGULARIZADO", "Regularizado"),
+    EM_REGULARIZACAO("EM_REGULARIZACAO", "Em Regularização"),
+    POSSE("POSSE", "Posse"),
+    CEDIDO("CEDIDO", "Cedido"),
+    INVADIDO("INVADIDO", "Invadido");
+
+    companion object {
+        fun fromApi(value: String?): SituacaoFundiaria =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: REGULARIZADO
+    }
+}
+
+enum class TipoAjusteValor(val apiValue: String, val label: String) {
+    REAVALIACAO("REAVALIACAO", "Reavaliação (NBC TSP 07)"),
+    IMPAIRMENT("IMPAIRMENT", "Impairment (Redução ao Valor Recuperável)"),
+    REVERSAO_IMPAIRMENT("REVERSAO_IMPAIRMENT", "Reversão de Impairment");
+
+    companion object {
+        fun fromApi(value: String?): TipoAjusteValor =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: REAVALIACAO
+    }
+}
+
+object MediaSyncStatus {
+    const val NONE = "NONE"
+    const val PENDING_UPLOAD = "PENDING_UPLOAD"
+    const val SYNCED = "SYNCED"
+    const val ERROR = "ERROR"
+}
+
 /**
  * Helper RBAC baseado nas permissões retornadas por `GET /api/v1/accounts/{userId}/permissoes`.
  * Em modo offline sem permissões sincronizadas ainda, permite consulta e operações locais básicas.
@@ -133,12 +191,15 @@ data class PendingSyncSummary(
     val termos: Int = 0,
     val inventarios: Int = 0,
     val inventarioItens: Int = 0,
+    val midias: Int = 0,
+    val imoveis: Int = 0,
     val conflitos: Int = 0,
     val erros: Int = 0
 ) {
     val total: Int
         get() = grupos + subGrupos + materiais + marcas + modelos +
-            baixas + transferencias + patrimonios + termos + inventarios + inventarioItens
+            baixas + transferencias + patrimonios + termos + inventarios +
+            inventarioItens + midias + imoveis
 }
 
 data class DashboardStats(

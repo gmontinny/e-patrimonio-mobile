@@ -9,6 +9,7 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.db.EPatrimonioDatabase
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.DatabaseDriverFactory
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.KeyValueStorage
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformContext
+import br.gov.mt.saude.cuiaba.e_patrimonio.platform.PlatformFileStorage
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.SecureTokenStorage
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.createPlatformHttpClient
 import br.gov.mt.saude.cuiaba.e_patrimonio.platform.isNetworkAvailable
@@ -25,6 +26,8 @@ class AppContainer(val platformContext: PlatformContext) {
 
     val secureTokenStorage: SecureTokenStorage = SecureTokenStorage(platformContext)
 
+    val fileStorage: PlatformFileStorage = PlatformFileStorage(platformContext)
+
     private val httpClient = createPlatformHttpClient()
 
     val apiClient: EPatrimonioApiClient = EPatrimonioApiClient(
@@ -35,12 +38,14 @@ class AppContainer(val platformContext: PlatformContext) {
 
     val authRepository: AuthRepository = AuthRepository(
         database = database,
-        apiClient = apiClient
+        apiClient = apiClient,
+        fileStorage = fileStorage
     )
 
     val syncRepository: SyncRepository = SyncRepository(
         database = database,
-        apiClient = apiClient
+        apiClient = apiClient,
+        fileStorage = fileStorage
     )
 
     val patrimonioRepository: PatrimonioRepository = PatrimonioRepository(

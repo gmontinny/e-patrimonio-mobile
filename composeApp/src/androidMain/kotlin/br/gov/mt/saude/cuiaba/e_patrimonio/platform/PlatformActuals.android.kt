@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import br.gov.mt.saude.cuiaba.e_patrimonio.db.EPatrimonioDatabase
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.util.MediaHashUtils
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -71,9 +72,11 @@ import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 actual class PlatformContext(val androidContext: Context)
@@ -83,7 +86,7 @@ actual class DatabaseDriverFactory actual constructor(private val context: Platf
         AndroidSqliteDriver(
             schema = EPatrimonioDatabase.Schema,
             context = context.androidContext,
-            name = "e_patrimonio_v2.db"
+            name = "e_patrimonio_v3.db"
         )
 }
 
@@ -167,6 +170,49 @@ actual fun createPlatformHttpClient(): HttpClient = HttpClient(OkHttp) {
     }
 }
 
+actual class PlatformFileStorage actual constructor(private val context: PlatformContext) {
+    private val mediaRoot: File
+        get() = File(context.androidContext.filesDir, "media").apply {
+            if (!exists()) mkdirs()
+        }
+
+    actual fun saveMediaBytes(
+        subDirectory: String,
+        fileName: String,
+        bytes: ByteArray,
+        contentType: String
+    ): CapturedMediaFile {
+        val safeDir = subDirectory.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "geral" }
+        val targetDir = File(mediaRoot, safeDir).apply { if (!exists()) mkdirs() }
+        val safeName = MediaHashUtils.sanitizeFileName(fileName)
+        val targetFile = File(targetDir, safeName)
+        targetFile.writeBytes(bytes)
+        val sha = MediaHashUtils.sha256Hex(bytes)
+        return CapturedMediaFile(
+            localFilePath = targetFile.absolutePath,
+            fileName = safeName,
+            contentType = contentType.ifBlank { MediaHashUtils.inferContentTypeFromFileName(safeName) },
+            sizeBytes = bytes.size.toLong(),
+            sha256 = sha
+        )
+    }
+
+    actual fun readMediaBytes(localFilePath: String): ByteArray? = runCatching {
+        val file = File(localFilePath)
+        if (file.exists() && file.isFile) file.readBytes() else null
+    }.getOrNull()
+
+    actual fun fileExists(localFilePath: String): Boolean = runCatching {
+        val file = File(localFilePath)
+        file.exists() && file.isFile && file.length() > 0L
+    }.getOrDefault(false)
+
+    actual fun deleteMediaFile(localFilePath: String): Boolean = runCatching {
+        val file = File(localFilePath)
+        file.exists() && file.delete()
+    }.getOrDefault(false)
+}
+
 actual fun currentDateDdMmYyyy(): String =
     SimpleDateFormat("dd/MM/yyyy", Locale("pt", "BR")).format(Date())
 
@@ -177,6 +223,8 @@ actual fun currentTimeHhMmSs(): String =
     SimpleDateFormat("HH:mm:ss", Locale("pt", "BR")).format(Date())
 
 actual fun currentEpochMillis(): Long = System.currentTimeMillis()
+
+actual fun generateCorrelationId(): String = UUID.randomUUID().toString()
 
 actual fun isNetworkAvailable(context: PlatformContext): Boolean = runCatching {
     val cm = context.androidContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
@@ -190,6 +238,12 @@ actual fun decodeBase64ImageBitmap(base64: String): ImageBitmap? = runCatching {
     val cleanBase64 = base64.substringAfter("base64,", base64)
     val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+}.getOrNull()
+
+actual fun decodeLocalImageBitmap(localFilePath: String): ImageBitmap? = runCatching {
+    val file = File(localFilePath)
+    if (!file.exists() || !file.isFile) return null
+    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
 }.getOrNull()
 
 @Composable

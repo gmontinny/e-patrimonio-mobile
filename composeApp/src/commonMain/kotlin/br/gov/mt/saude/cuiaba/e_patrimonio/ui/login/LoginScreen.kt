@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.validation.CpfCnpjValidator
 import br.gov.mt.saude.cuiaba.e_patrimonio.resources.Res
 import br.gov.mt.saude.cuiaba.e_patrimonio.resources.brasao_mt
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.CpfVisualTransformation
@@ -71,6 +73,8 @@ fun LoginScreen(viewModel: LoginViewModel) {
     val state by viewModel.uiState.collectAsState()
     val serverUrl by viewModel.serverUrl.collectAsState()
     var showServerDialog by remember { mutableStateOf(false) }
+    var showForgotDialog by remember { mutableStateOf(false) }
+    var forgotCpfDigits by remember { mutableStateOf("") }
 
     if (showServerDialog) {
         ServerConfigDialog(
@@ -87,6 +91,81 @@ fun LoginScreen(viewModel: LoginViewModel) {
         )
     }
 
+    if (showForgotDialog) {
+        val cpfTransformation = remember { CpfVisualTransformation() }
+        AlertDialog(
+            onDismissRequest = {
+                showForgotDialog = false
+                viewModel.clearRecoveryFeedback()
+            },
+            title = { Text("Recuperação de Senha") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Informe seu CPF cadastrado. Se houver uma conta ativa, o servidor enviará instruções de redefinição para o e-mail institucional.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = forgotCpfDigits,
+                        onValueChange = {
+                            forgotCpfDigits = CpfCnpjValidator.cleanDigits(it).take(11)
+                            viewModel.clearRecoveryFeedback()
+                        },
+                        label = { Text("CPF") },
+                        placeholder = { Text("000.000.000-00") },
+                        visualTransformation = cpfTransformation,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        enabled = !state.isRecoveringPassword,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!state.recoveryError.isNullOrBlank()) {
+                        Text(
+                            text = state.recoveryError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    if (!state.recoveryMessage.isNullOrBlank()) {
+                        Text(
+                            text = state.recoveryMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.solicitarRecuperacaoSenha(forgotCpfDigits) },
+                    enabled = !state.isRecoveringPassword
+                ) {
+                    if (state.isRecoveringPassword) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text("Enviar Instruções")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showForgotDialog = false
+                        viewModel.clearRecoveryFeedback()
+                    }
+                ) {
+                    Text("Fechar")
+                }
+            }
+        )
+    }
+
     LoginScreenContent(
         state = state,
         serverUrl = serverUrl,
@@ -94,7 +173,12 @@ fun LoginScreen(viewModel: LoginViewModel) {
         onSenhaChanged = viewModel::onSenhaChanged,
         onLogin = viewModel::login,
         onEntrarOffline = viewModel::entrarOffline,
-        onOpenServerDialog = { showServerDialog = true }
+        onOpenServerDialog = { showServerDialog = true },
+        onOpenForgotPassword = {
+            forgotCpfDigits = state.cpfDigits
+            viewModel.clearRecoveryFeedback()
+            showForgotDialog = true
+        }
     )
 }
 
@@ -106,7 +190,8 @@ fun LoginScreenContent(
     onSenhaChanged: (String) -> Unit,
     onLogin: () -> Unit,
     onEntrarOffline: () -> Unit,
-    onOpenServerDialog: () -> Unit
+    onOpenServerDialog: () -> Unit,
+    onOpenForgotPassword: () -> Unit = {}
 ) {
     var showPassword by remember { mutableStateOf(false) }
     val cpfTransformation = remember { CpfVisualTransformation() }
@@ -234,10 +319,32 @@ fun LoginScreenContent(
                         enabled = !state.isLoading
                     )
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onOpenForgotPassword,
+                            enabled = !state.isLoading
+                        ) {
+                            Text("Esqueci minha senha")
+                        }
+                    }
+
                     if (state.errorMessage != null) {
                         Text(
                             text = state.errorMessage,
                             color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    if (state.infoMessage != null) {
+                        Text(
+                            text = state.infoMessage,
+                            color = MaterialTheme.colorScheme.secondary,
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
@@ -305,7 +412,8 @@ private fun LoginScreenPreview() {
             onSenhaChanged = {},
             onLogin = {},
             onEntrarOffline = {},
-            onOpenServerDialog = {}
+            onOpenServerDialog = {},
+            onOpenForgotPassword = {}
         )
     }
 }

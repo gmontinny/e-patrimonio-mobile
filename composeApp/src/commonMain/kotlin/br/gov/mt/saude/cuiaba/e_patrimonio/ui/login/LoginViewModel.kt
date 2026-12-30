@@ -16,8 +16,12 @@ data class LoginUiState(
     val senha: String = "",
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
+    val infoMessage: String? = null,
     val cpfError: String? = null,
-    val senhaError: String? = null
+    val senhaError: String? = null,
+    val isRecoveringPassword: Boolean = false,
+    val recoveryMessage: String? = null,
+    val recoveryError: String? = null
 )
 
 class LoginViewModel(
@@ -49,6 +53,40 @@ class LoginViewModel(
         serverConfigRepository.resetToDefault()
     }
 
+    fun clearRecoveryFeedback() {
+        _uiState.update { it.copy(recoveryMessage = null, recoveryError = null) }
+    }
+
+    fun solicitarRecuperacaoSenha(cpfRaw: String) {
+        val digits = CpfCnpjValidator.cleanDigits(cpfRaw)
+        if (!CpfCnpjValidator.isValidCpf(digits)) {
+            _uiState.update { it.copy(recoveryError = "Informe um CPF válido (11 dígitos).", recoveryMessage = null) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRecoveringPassword = true, recoveryError = null, recoveryMessage = null) }
+            authRepository.solicitarRecuperacaoSenha(digits).fold(
+                onSuccess = { msg ->
+                    _uiState.update {
+                        it.copy(
+                            isRecoveringPassword = false,
+                            recoveryMessage = msg,
+                            infoMessage = msg
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isRecoveringPassword = false,
+                            recoveryError = err.message ?: "Não foi possível solicitar recuperação de senha."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
     fun login() {
         val state = _uiState.value
         val cpfDigits = state.cpfDigits
@@ -74,7 +112,7 @@ class LoginViewModel(
 
         val cpfFormatado = CpfCnpjValidator.formatCpf(cpfDigits)
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
             val result = authRepository.autenticar(cpfFormatado, senha)
             result.fold(
                 onSuccess = {

@@ -1,6 +1,13 @@
 package br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.round
@@ -28,8 +35,8 @@ data class MapRoute(
 )
 
 /**
- * Validação geoespacial SRID 4326 (WGS 84), distância Haversine e geração do estilo MapLibre MT
- * compatível com o servidor de tiles vetoriais Martin (`mato-grosso.pmtiles`) e fallback OpenFreeMap.
+ * Validação geoespacial SRID 4326 (WGS 84), distância Haversine, utilitários GeoJSON MultiPolygon
+ * (caminhamento GPS, área geodésica aproximada e teste ponto-em-polígono) e estilo MapLibre MT.
  */
 object GeoValidator {
 
@@ -42,6 +49,9 @@ object GeoValidator {
     const val MT_MAX_LON = -50.22
 
     const val OPEN_FREE_MAP_LIBERTY_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+
+    private const val EARTH_RADIUS_METERS = 6_371_000.0
+    private val geoJsonParser = Json { isLenient = true; ignoreUnknownKeys = true }
 
     fun isValid(latitude: Double?, longitude: Double?): Boolean {
         if (latitude == null || longitude == null) return false
@@ -65,7 +75,6 @@ object GeoValidator {
         lat2: Double,
         lon2: Double
     ): Double {
-        val earthRadiusMeters = 6_371_000.0
         val dLat = (lat2 - lat1) * PI / 180.0
         val dLon = (lon2 - lon1) * PI / 180.0
         val rLat1 = lat1 * PI / 180.0
@@ -74,7 +83,7 @@ object GeoValidator {
         val a = sin(dLat / 2.0) * sin(dLat / 2.0) +
             cos(rLat1) * cos(rLat2) * sin(dLon / 2.0) * sin(dLon / 2.0)
         val c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a))
-        return earthRadiusMeters * c
+        return EARTH_RADIUS_METERS * c
     }
 
     fun formatCoordinate(value: Double, decimals: Int = 6): String {
@@ -113,6 +122,201 @@ object GeoValidator {
             return """{"type":"FeatureCollection","features":[]}"""
         }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[${route.origin.longitude},${route.origin.latitude}],[${route.destination.longitude},${route.destination.latitude}]]}}]}"""
+    }
+
+    /**
+     * Constrói um GeoJSON `MultiPolygon` (SRID 4326) fechado a partir de vértices capturados via caminhamento GPS.
+     * Requer ao menos 3 vértices válidos.
+     */
+    fun buildMultiPolygonGeoJson(vertices: List<GeoPoint>): String? {
+        val valid = vertices.filter { isValid(it.latitude, it.longitude) }
+        if (valid.size < 3) return null
+        val closedRing = if (
+            valid.first().latitude == valid.last().latitude &&
+            valid.first().longitude == valid.last().longitude
+        ) valid else valid + valid.first()
+
+        val coords = closedRing.joinToString(",") { "[${it.longitude},${it.latitude}]" }
+        return """{"type":"MultiPolygon","coordinates":[[[$coords]]]}"""
+    }
+
+    /**
+     * Monta uma FeatureCollection com os vértices e o perímetro do caminhamento GPS para exibição no MapLibre.
+     */
+    fun buildWalkGeoJson(vertices: List<GeoPoint>): String {
+        val valid = vertices.filter { isValid(it.latitude, it.longitude) }
+        if (valid.isEmpty()) return """{"type":"FeatureCollection","features":[]}"""
+        val features = mutableListOf<String>()
+
+        if (valid.size >= 2) {
+            val linePoints = if (valid.size >= 3) valid + valid.first() else valid
+            val coords = linePoints.joinToString(",") { "[${it.longitude},${it.latitude}]" }
+            features.add(
+                """{"type":"Feature","properties":{"kind":"walk_line"},"geometry":{"type":"LineString","coordinates":[$coords]}}"""
+            )
+        }
+        valid.forEachIndexed { idx, pt ->
+            features.add(
+                """{"type":"Feature","properties":{"kind":"walk_vertex","label":"V${idx + 1}"},"geometry":{"type":"Point","coordinates":[${pt.longitude},${pt.latitude}]}}"""
+            )
+        }
+        return """{"type":"FeatureCollection","features":[${features.joinToString(",")}]}"""
+    }
+
+    /**
+     * Garante que qualquer GeoJSON de imóvel (`Polygon`, `MultiPolygon`, `Feature` ou `FeatureCollection`)
+     * seja encapsulado em uma `FeatureCollection` válida para o MapLibre `GeoJsonSource`.
+     */
+    fun normalizePolygonsFeatureCollection(geoJson: String?): String {
+        val trimmed = geoJson?.trim().orEmpty()
+        if (trimmed.isEmpty()) return """{"type":"FeatureCollection","features":[]}"""
+        return runCatching {
+            val root = geoJsonParser.parseToJsonElement(trimmed) as? JsonObject
+                ?: return """{"type":"FeatureCollection","features":[]}"""
+            when (root["type"]?.jsonPrimitive?.content) {
+                "FeatureCollection" -> trimmed
+                "Feature" -> """{"type":"FeatureCollection","features":[$trimmed]}"""
+                "Polygon", "MultiPolygon" ->
+                    """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":$trimmed}]}"""
+                else -> """{"type":"FeatureCollection","features":[]}"""
+            }
+        }.getOrDefault("""{"type":"FeatureCollection","features":[]}""")
+    }
+
+    /**
+     * Estima a área geodésica em m² de um polígono definido por vértices WGS 84
+     * usando projeção local equiretangular centrada no polígono + fórmula de Gauss (Shoelace).
+     */
+    fun estimatePolygonAreaM2(vertices: List<GeoPoint>): Double {
+        val valid = vertices.filter { isValid(it.latitude, it.longitude) }
+        if (valid.size < 3) return 0.0
+        val meanLatRad = (valid.map { it.latitude }.average()) * PI / 180.0
+        val meanLonRad = (valid.map { it.longitude }.average()) * PI / 180.0
+        val cosMeanLat = cos(meanLatRad)
+
+        val xy = valid.map { pt ->
+            val x = (pt.longitude * PI / 180.0 - meanLonRad) * cosMeanLat * EARTH_RADIUS_METERS
+            val y = (pt.latitude * PI / 180.0 - meanLatRad) * EARTH_RADIUS_METERS
+            x to y
+        }
+        var sum = 0.0
+        for (i in xy.indices) {
+            val (x1, y1) = xy[i]
+            val (x2, y2) = xy[(i + 1) % xy.size]
+            sum += (x1 * y2) - (x2 * y1)
+        }
+        return abs(sum) * 0.5
+    }
+
+    /**
+     * Verifica se o ponto (latitude, longitude) encontra-se dentro de qualquer polígono do GeoJSON
+     * (respeitando anéis externos e buracos internos via ray-casting).
+     * Retorna `null` se o GeoJSON não contiver geometria válida.
+     */
+    fun isPointInsideGeoJsonPolygon(
+        latitude: Double,
+        longitude: Double,
+        geoJson: String?
+    ): Boolean? {
+        if (!isValid(latitude, longitude)) return null
+        val polygons = extractPolygonsFromGeoJson(geoJson)
+        if (polygons.isEmpty()) return null
+        for (rings in polygons) {
+            if (rings.isEmpty()) continue
+            val inOuter = isPointInRing(longitude, latitude, rings.first())
+            if (inOuter) {
+                val inHole = rings.drop(1).any { hole -> isPointInRing(longitude, latitude, hole) }
+                if (!inHole) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Extrai o centro aproximado (bounding-box midpoint) de um GeoJSON de imóvel para centralizar o mapa.
+     */
+    fun extractCentroidFromGeoJson(geoJson: String?): GeoPoint? {
+        val polygons = extractPolygonsFromGeoJson(geoJson)
+        val allPoints = polygons.flatMap { rings -> rings.firstOrNull().orEmpty() }
+        if (allPoints.isEmpty()) return null
+        var minLat = Double.POSITIVE_INFINITY
+        var maxLat = Double.NEGATIVE_INFINITY
+        var minLon = Double.POSITIVE_INFINITY
+        var maxLon = Double.NEGATIVE_INFINITY
+        for ((lon, lat) in allPoints) {
+            if (lat < minLat) minLat = lat
+            if (lat > maxLat) maxLat = lat
+            if (lon < minLon) minLon = lon
+            if (lon > maxLon) maxLon = lon
+        }
+        val centerLat = (minLat + maxLat) / 2.0
+        val centerLon = (minLon + maxLon) / 2.0
+        return if (isValid(centerLat, centerLon)) GeoPoint(centerLat, centerLon) else null
+    }
+
+    private fun extractPolygonsFromGeoJson(geoJson: String?): List<List<List<Pair<Double, Double>>>> {
+        val trimmed = geoJson?.trim().orEmpty()
+        if (trimmed.isEmpty()) return emptyList()
+        val result = mutableListOf<List<List<Pair<Double, Double>>>>()
+        runCatching {
+            val root = geoJsonParser.parseToJsonElement(trimmed)
+            collectPolygons(root, result)
+        }
+        return result
+    }
+
+    private fun collectPolygons(
+        element: JsonElement,
+        out: MutableList<List<List<Pair<Double, Double>>>>
+    ) {
+        val obj = element as? JsonObject ?: return
+        when (obj["type"]?.jsonPrimitive?.content) {
+            "FeatureCollection" -> {
+                (obj["features"] as? JsonArray)?.forEach { collectPolygons(it, out) }
+            }
+            "Feature" -> {
+                obj["geometry"]?.let { collectPolygons(it, out) }
+            }
+            "Polygon" -> {
+                val rings = parsePolygonRings(obj["coordinates"] as? JsonArray)
+                if (rings.isNotEmpty()) out.add(rings)
+            }
+            "MultiPolygon" -> {
+                (obj["coordinates"] as? JsonArray)?.forEach { polyElem ->
+                    val rings = parsePolygonRings(polyElem as? JsonArray)
+                    if (rings.isNotEmpty()) out.add(rings)
+                }
+            }
+        }
+    }
+
+    private fun parsePolygonRings(polyArray: JsonArray?): List<List<Pair<Double, Double>>> {
+        if (polyArray == null) return emptyList()
+        return polyArray.mapNotNull { ringElem ->
+            val ringArr = ringElem as? JsonArray ?: return@mapNotNull null
+            val pts = ringArr.mapNotNull { coordElem ->
+                val coordArr = coordElem as? JsonArray ?: return@mapNotNull null
+                if (coordArr.size < 2) return@mapNotNull null
+                val lon = coordArr[0].jsonPrimitive.doubleOrNull ?: return@mapNotNull null
+                val lat = coordArr[1].jsonPrimitive.doubleOrNull ?: return@mapNotNull null
+                if (isValid(lat, lon)) lon to lat else null
+            }
+            if (pts.size >= 3) pts else null
+        }
+    }
+
+    private fun isPointInRing(x: Double, y: Double, ring: List<Pair<Double, Double>>): Boolean {
+        var inside = false
+        var j = ring.lastIndex
+        for (i in ring.indices) {
+            val (xi, yi) = ring[i]
+            val (xj, yj) = ring[j]
+            val intersect = ((yi > y) != (yj > y)) &&
+                (x < (xj - xi) * (y - yi) / ((yj - yi).takeIf { it != 0.0 } ?: 1e-12) + xi)
+            if (intersect) inside = !inside
+            j = i
+        }
+        return inside
     }
 
     /**

@@ -1,9 +1,14 @@
 package br.gov.mt.saude.cuiaba.e_patrimonio
 
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.AjusteValorContabilResponseDto
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.AnexoResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.ApiException
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.GrupoResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.HalCollectionParser
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.ImovelResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.JwtPayloadDecoder
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.SobreposicaoImovelResponseDto
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.util.MediaHashUtils
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -35,6 +40,62 @@ class ApiParsersAndJwtTest {
     }
 
     @Test
+    fun halParserExtractsPagedModelMetadataAndHasNext() {
+        val page0 = """
+            {
+              "_embedded": {
+                "grupoResponseList": [
+                  {"id": 1, "descricao": "INFORMÁTICA", "version": 1},
+                  {"id": 2, "descricao": "MOBILIÁRIO", "version": 0}
+                ]
+              },
+              "_links": {
+                "self": {"href": "http://localhost:8080/api/v1/catalogo/grupos?page=0&size=2"},
+                "next": {"href": "http://localhost:8080/api/v1/catalogo/grupos?page=1&size=2"}
+              },
+              "page": {
+                "size": 2,
+                "totalElements": 5,
+                "totalPages": 3,
+                "number": 0
+              }
+            }
+        """.trimIndent()
+
+        val parsed0 = HalCollectionParser.parsePagedList(page0, GrupoResponseDto.serializer())
+        assertEquals(2, parsed0.items.size)
+        assertEquals(0, parsed0.pageNumber)
+        assertEquals(2, parsed0.pageSize)
+        assertEquals(5L, parsed0.totalElements)
+        assertEquals(3, parsed0.totalPages)
+        assertTrue(parsed0.hasNext)
+
+        val lastPage = """
+            {
+              "_embedded": {
+                "grupoResponseList": [
+                  {"id": 5, "descricao": "IMÓVEIS", "version": 0}
+                ]
+              },
+              "_links": {
+                "self": {"href": "http://localhost:8080/api/v1/catalogo/grupos?page=2&size=2"}
+              },
+              "page": {
+                "size": 2,
+                "totalElements": 5,
+                "totalPages": 3,
+                "number": 2
+              }
+            }
+        """.trimIndent()
+
+        val parsedLast = HalCollectionParser.parsePagedList(lastPage, GrupoResponseDto.serializer())
+        assertEquals(1, parsedLast.items.size)
+        assertEquals(2, parsedLast.pageNumber)
+        assertFalse(parsedLast.hasNext)
+    }
+
+    @Test
     fun halParserHandlesEmptyObjectAndPlainArray() {
         val emptyObj = HalCollectionParser.parseList("{}", GrupoResponseDto.serializer())
         assertTrue(emptyObj.isEmpty())
@@ -51,7 +112,7 @@ class ApiParsersAndJwtTest {
     }
 
     @Test
-    fun apiExceptionParsesRfc9457ProblemDetailWithCamposAndCriticas() {
+    fun apiExceptionParsesRfc9457ProblemDetailWithCamposCriticasAndCorrelationId() {
         val raw422 = """
             {
               "type": "https://epatrimonio.mt.gov.br/errors/validation",
@@ -63,10 +124,11 @@ class ApiParsersAndJwtTest {
             }
         """.trimIndent()
 
-        val ex = ApiException.fromResponse(422, raw422)
+        val ex = ApiException.fromResponse(422, raw422, correlationId = "corr-mt-2026-001")
         assertTrue(ex.isValidationError)
         assertFalse(ex.isConflict)
         assertEquals(422, ex.httpStatus)
+        assertEquals("corr-mt-2026-001", ex.correlationId)
         assertTrue(ex.message.contains("Falha de validação patrimonial"))
         assertTrue(ex.message.contains("processoAdministrativo: obrigatório"))
         assertTrue(ex.message.contains("Bem já baixado"))
@@ -86,6 +148,122 @@ class ApiParsersAndJwtTest {
 
         val ex429 = ApiException.fromResponse(429, "")
         assertTrue(ex429.isRateLimited)
+    }
+
+    @Test
+    fun phase15And16DtosDeserializeFromHalJson() {
+        val anexosRaw = """
+            {
+              "_embedded": {
+                "anexoResponseList": [
+                  {
+                    "id": 91,
+                    "bemId": "000123",
+                    "tipoAnexo": "LAUDO_BAIXA",
+                    "descricao": "Laudo técnico",
+                    "objectKey": "patrimonio/anexos/000123/laudo.pdf",
+                    "nomeOriginal": "laudo.pdf",
+                    "contentType": "application/pdf",
+                    "tamanhoBytes": 42000,
+                    "sha256": "abc123",
+                    "version": 1
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val anexos = HalCollectionParser.parseList(anexosRaw, AnexoResponseDto.serializer())
+        assertEquals(1, anexos.size)
+        assertEquals("LAUDO_BAIXA", anexos.first().tipoAnexo)
+        assertEquals(42000L, anexos.first().tamanhoBytes)
+
+        val ajustesRaw = """
+            {
+              "_embedded": {
+                "ajusteValorResponseList": [
+                  {
+                    "id": 7,
+                    "bemId": "000123",
+                    "tipo": "REAVALIACAO",
+                    "dataEvento": "2026-04-10",
+                    "valorContabilAnterior": 10000.0,
+                    "valorNovo": 14500.0,
+                    "diferenca": 4500.0,
+                    "processoAdministrativo": "SES-PRO-2026/00123",
+                    "laudoAvaliacao": "LAUDO-01/2026",
+                    "responsavelTecnico": "Eng. João Silva",
+                    "version": 0
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val ajustes = HalCollectionParser.parseList(ajustesRaw, AjusteValorContabilResponseDto.serializer())
+        assertEquals(1, ajustes.size)
+        assertEquals("REAVALIACAO", ajustes.first().tipo)
+        assertEquals(4500.0, ajustes.first().diferenca, 0.01)
+
+        val imoveisRaw = """
+            {
+              "_embedded": {
+                "imovelResponseList": [
+                  {
+                    "bemId": "IMV-001",
+                    "tipoImovel": "TERRENO",
+                    "depreciavelPadrao": false,
+                    "matriculaCartorio": "12345-2CRI",
+                    "comarca": "Cuiabá",
+                    "situacaoFundiaria": "REGULARIZADO",
+                    "enderecoCompleto": "Av. Historiador Rubens de Mendonça, 1000",
+                    "areaGeodesicaM2": 12500.5,
+                    "geometria": {"type": "MultiPolygon", "coordinates": [[[[-56.1,-15.6],[-56.09,-15.6],[-56.09,-15.59],[-56.1,-15.6]]]]},
+                    "version": 2
+                  }
+                ]
+              },
+              "page": {"size": 50, "totalElements": 1, "totalPages": 1, "number": 0}
+            }
+        """.trimIndent()
+        val imoveisPage = HalCollectionParser.parsePagedList(imoveisRaw, ImovelResponseDto.serializer())
+        assertEquals(1, imoveisPage.items.size)
+        assertEquals("IMV-001", imoveisPage.items.first().bemId)
+        assertFalse(imoveisPage.items.first().depreciavelPadrao)
+        assertNotNull(imoveisPage.items.first().geometria)
+
+        val sobreposicoesRaw = """
+            {
+              "_embedded": {
+                "sobreposicaoImovelResponseList": [
+                  {
+                    "bemIdSobreposto": "IMV-002",
+                    "matriculaCartorio": "9988-2CRI",
+                    "enderecoCompleto": "Gleba Vizinha",
+                    "areaIntersecaoM2": 320.75
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val sobreposicoes = HalCollectionParser.parseList(sobreposicoesRaw, SobreposicaoImovelResponseDto.serializer())
+        assertEquals(1, sobreposicoes.size)
+        assertEquals("IMV-002", sobreposicoes.first().bemIdSobreposto)
+        assertEquals(320.75, sobreposicoes.first().areaIntersecaoM2, 0.01)
+    }
+
+    @Test
+    fun mediaHashUtilsComputesStandardSha256VectorsAndSanitizesNames() {
+        assertEquals(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            MediaHashUtils.sha256Hex(ByteArray(0))
+        )
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            MediaHashUtils.sha256Hex("abc".encodeToByteArray())
+        )
+        assertEquals("application/pdf", MediaHashUtils.inferContentTypeFromFileName("laudo_2026.PDF"))
+        assertEquals("image/jpeg", MediaHashUtils.inferContentTypeFromFileName("foto.jpg"))
+        assertEquals("image/png", MediaHashUtils.inferContentTypeFromFileName("avatar.png"))
+        assertFalse(MediaHashUtils.sanitizeFileName("../pasta/laudo final?.pdf").contains("/"))
     }
 
     @Test
