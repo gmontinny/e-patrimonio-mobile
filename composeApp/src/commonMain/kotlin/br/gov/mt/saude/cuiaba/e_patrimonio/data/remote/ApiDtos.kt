@@ -26,6 +26,7 @@ object HalCollectionParser {
     val json: Json = Json {
         ignoreUnknownKeys = true
         isLenient = true
+        coerceInputValues = true
         encodeDefaults = true
         explicitNulls = false
     }
@@ -287,6 +288,8 @@ data class PatchCoordenadaRequestDto(
 data class SecretariaResponseDto(
     val id: Long,
     val descricao: String,
+    val sigla: String? = null,
+    val unidadeGestoraId: Long? = null,
     val version: Long = 0
 )
 
@@ -294,7 +297,7 @@ data class SecretariaResponseDto(
 data class SetorResponseDto(
     val id: Long,
     val descricao: String,
-    val secretariaId: Long = 0,
+    val secretariaId: Long? = null,
     val version: Long = 0
 )
 

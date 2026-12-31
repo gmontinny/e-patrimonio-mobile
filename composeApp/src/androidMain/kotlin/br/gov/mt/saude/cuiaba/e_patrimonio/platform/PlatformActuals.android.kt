@@ -86,7 +86,7 @@ actual class DatabaseDriverFactory actual constructor(private val context: Platf
         AndroidSqliteDriver(
             schema = EPatrimonioDatabase.Schema,
             context = context.androidContext,
-            name = "e_patrimonio_v3.db"
+            name = "e_patrimonio_v4.db"
         )
 }
 
@@ -155,6 +155,7 @@ actual fun createPlatformHttpClient(): HttpClient = HttpClient(OkHttp) {
             Json {
                 ignoreUnknownKeys = true
                 isLenient = true
+                coerceInputValues = true
                 encodeDefaults = true
                 explicitNulls = false
             }

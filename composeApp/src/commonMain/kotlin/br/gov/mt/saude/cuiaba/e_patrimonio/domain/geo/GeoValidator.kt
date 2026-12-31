@@ -93,9 +93,25 @@ object GeoValidator {
         return rounded.toString()
     }
 
+    /**
+     * Formata uma coordenada WGS 84 / SRID 4326 com exatamente [decimals] casas decimais
+     * (ex.: `-15.601400`), preenchendo zeros à direita para leitura clara em campo.
+     */
+    fun formatCoordinateFixed(value: Double, decimals: Int = 6): String {
+        if (!value.isFinite()) return "0.${"0".repeat(decimals)}"
+        var factor = 1L
+        repeat(decimals) { factor *= 10L }
+        val scaled = round(value * factor).toLong()
+        val sign = if (scaled < 0L) "-" else ""
+        val absScaled = abs(scaled)
+        val intPart = absScaled / factor
+        val fracPart = (absScaled % factor).toString().padStart(decimals, '0')
+        return "$sign$intPart.$fracPart"
+    }
+
     fun formatPair(latitude: Double?, longitude: Double?): String {
         if (!isValid(latitude, longitude)) return "Sem coordenadas"
-        return "${formatCoordinate(latitude!!, 5)}, ${formatCoordinate(longitude!!, 5)}"
+        return "${formatCoordinateFixed(latitude!!, 6)}, ${formatCoordinateFixed(longitude!!, 6)}"
     }
 
     /**

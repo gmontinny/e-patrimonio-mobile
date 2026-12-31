@@ -131,6 +131,8 @@ fun DbModelo.toModel() = Modelo(
 fun DbSecretaria.toModel() = Secretaria(
     idsecretaria = idsecretaria,
     nomsecretaria = nomsecretaria,
+    sigla = sigla,
+    unidadeGestoraId = unidade_gestora_id,
     flag = flag.toInt(),
     version = version
 )

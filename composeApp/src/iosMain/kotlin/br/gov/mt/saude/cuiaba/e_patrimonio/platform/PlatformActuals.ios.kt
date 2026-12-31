@@ -113,7 +113,7 @@ actual class DatabaseDriverFactory actual constructor(private val context: Platf
     actual fun createDriver(): SqlDriver =
         NativeSqliteDriver(
             schema = EPatrimonioDatabase.Schema,
-            name = "e_patrimonio_v3.db"
+            name = "e_patrimonio_v4.db"
         )
 }
 
@@ -152,6 +152,7 @@ actual fun createPlatformHttpClient(): HttpClient = HttpClient(Darwin) {
             Json {
                 ignoreUnknownKeys = true
                 isLenient = true
+                coerceInputValues = true
                 encodeDefaults = true
                 explicitNulls = false
             }
@@ -571,6 +572,7 @@ actual fun PlatformMapLibreView(
     polygonsGeoJson: String?,
     walkVertices: List<br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint>,
     interactiveSelection: Boolean,
+    confirmLabel: String,
     onMapTap: ((br.gov.mt.saude.cuiaba.e_patrimonio.domain.geo.GeoPoint) -> Unit)?,
     modifier: Modifier
 ) {

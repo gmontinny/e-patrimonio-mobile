@@ -317,7 +317,7 @@ fun TransferenciaScreenContent(
                             label = "Secretaria Destino *",
                             items = secretarias,
                             selectedItem = selectedSecretaria,
-                            itemLabel = { it.nomsecretaria },
+                            itemLabel = { it.displayLabel() },
                             onItemSelected = onSecretariaSelected
                         )
                         DropdownSelector(
@@ -352,7 +352,7 @@ fun TransferenciaScreenContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             PlatformGpsCaptureButton(
-                                label = "GPS Destino",
+                                label = "Capturar GPS Atual",
                                 onLocationCaptured = onCoordenadaDestinoCapturada,
                                 onError = onError
                             )
@@ -363,40 +363,39 @@ fun TransferenciaScreenContent(
                             )
                         }
 
-                        // Mini-mapa Origem -> Destino com MapLibre
+                        // Mini-mapa Origem -> Destino com MapLibre (com mira central e confirmação)
                         val origLat = patrimonioEncontrado.patrimonio.latitude ?: patrimonioEncontrado.local?.latitude
                         val origLon = patrimonioEncontrado.patrimonio.longitude ?: patrimonioEncontrado.local?.longitude
                         val destLat = latitudeDestino ?: selectedLocal?.latitude
                         val destLon = longitudeDestino ?: selectedLocal?.longitude
 
-                        if (GeoValidator.isValid(origLat, origLon) || GeoValidator.isValid(destLat, destLon)) {
-                            val pins = buildList {
-                                if (GeoValidator.isValid(origLat, origLon)) {
-                                    add(MapPin("origem", "Origem", latitude = origLat!!, longitude = origLon!!, isHighlighted = false))
-                                }
-                                if (GeoValidator.isValid(destLat, destLon)) {
-                                    add(MapPin("destino", "Destino", latitude = destLat!!, longitude = destLon!!, isHighlighted = true))
-                                }
+                        val pins = buildList {
+                            if (GeoValidator.isValid(origLat, origLon)) {
+                                add(MapPin("origem", "Origem", latitude = origLat!!, longitude = origLon!!, isHighlighted = false))
                             }
-                            val route = if (GeoValidator.isValid(origLat, origLon) && GeoValidator.isValid(destLat, destLon)) {
-                                MapRoute(GeoPoint(origLat!!, origLon!!), GeoPoint(destLat!!, destLon!!))
-                            } else null
-
-                            PlatformMapLibreView(
-                                tilesBaseUrl = tilesBaseUrl,
-                                centerLatitude = destLat ?: origLat ?: GeoValidator.CUIABA_LAT,
-                                centerLongitude = destLon ?: origLon ?: GeoValidator.CUIABA_LON,
-                                initialZoom = 13.0,
-                                pins = pins,
-                                route = route,
-                                interactiveSelection = true,
-                                onMapTap = onCoordenadaDestinoCapturada,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(220.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                            )
+                            if (GeoValidator.isValid(destLat, destLon)) {
+                                add(MapPin("destino", "Destino", latitude = destLat!!, longitude = destLon!!, isHighlighted = true))
+                            }
                         }
+                        val route = if (GeoValidator.isValid(origLat, origLon) && GeoValidator.isValid(destLat, destLon)) {
+                            MapRoute(GeoPoint(origLat!!, origLon!!), GeoPoint(destLat!!, destLon!!))
+                        } else null
+
+                        PlatformMapLibreView(
+                            tilesBaseUrl = tilesBaseUrl,
+                            centerLatitude = destLat ?: origLat ?: GeoValidator.CUIABA_LAT,
+                            centerLongitude = destLon ?: origLon ?: GeoValidator.CUIABA_LON,
+                            initialZoom = 13.5,
+                            pins = pins,
+                            route = route,
+                            interactiveSelection = true,
+                            confirmLabel = "Confirmar Localização",
+                            onMapTap = onCoordenadaDestinoCapturada,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(270.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
 
                         Button(
                             onClick = { confirmarEnvio = true },

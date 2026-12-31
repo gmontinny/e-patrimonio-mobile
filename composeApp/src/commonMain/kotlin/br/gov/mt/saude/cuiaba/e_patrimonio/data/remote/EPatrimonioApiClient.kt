@@ -171,9 +171,14 @@ class EPatrimonioApiClient(
 
     // ===================== CATALOGO =====================
 
-    suspend fun listSecretarias(): List<SecretariaResponseDto> =
+    suspend fun listSecretarias(unidadeGestoraId: Long? = null): List<SecretariaResponseDto> =
         executeHalList(SecretariaResponseDto.serializer()) { corrId ->
-            httpClient.get(endpoint("catalogo/secretarias")) { withAuth(corrId) }
+            httpClient.get(endpoint("catalogo/secretarias")) {
+                withAuth(corrId)
+                if (unidadeGestoraId != null) {
+                    parameter("unidadeGestoraId", unidadeGestoraId)
+                }
+            }
         }
 
     suspend fun listSetores(): List<SetorResponseDto> =

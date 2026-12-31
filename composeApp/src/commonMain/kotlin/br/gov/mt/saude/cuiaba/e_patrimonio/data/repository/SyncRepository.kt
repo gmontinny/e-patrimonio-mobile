@@ -222,7 +222,14 @@ class SyncRepository(
             q.transaction {
                 q.deleteSyncedSecretarias()
                 secretarias.forEach { s ->
-                    q.insertOrReplaceSecretaria(s.id, s.descricao, 0L, s.version)
+                    q.insertOrReplaceSecretaria(
+                        idsecretaria = s.id,
+                        nomsecretaria = s.descricao,
+                        sigla = s.sigla,
+                        unidade_gestora_id = s.unidadeGestoraId,
+                        flag = 0L,
+                        version = s.version
+                    )
                 }
             }
 
@@ -231,7 +238,7 @@ class SyncRepository(
             q.transaction {
                 q.deleteSyncedSetores()
                 setores.forEach { s ->
-                    q.insertOrReplaceSetor(s.id, s.secretariaId, s.descricao, 0L, s.version)
+                    q.insertOrReplaceSetor(s.id, s.secretariaId ?: 0L, s.descricao, 0L, s.version)
                 }
             }
 

@@ -147,6 +147,14 @@ class PatrimonioRepository(
         q.selectUnidadesGestorasByEnte(enteId).executeAsList().map { it.toModel() }
     }
 
+    suspend fun listarSecretariasPorUnidadeGestora(unidadeGestoraId: Long): List<Secretaria> = withContext(Dispatchers.IO) {
+        q.selectSecretariasByUnidadeGestora(unidadeGestoraId).executeAsList().map { it.toModel() }
+    }
+
+    suspend fun listarTodasSecretarias(): List<Secretaria> = withContext(Dispatchers.IO) {
+        q.selectAllSecretarias().executeAsList().map { it.toModel() }
+    }
+
     suspend fun listarSetoresPorSecretaria(idSecretaria: Int): List<Setor> = withContext(Dispatchers.IO) {
         q.selectSetoresBySecretaria(idSecretaria.toLong()).executeAsList().map { it.toModel() }
     }

@@ -655,19 +655,19 @@ private fun MainNavHost(
             )
         }
         composable(AppSection.GRUPO.route) {
-            GrupoScreen(viewModel = cadastroViewModel, onShowMessage = onShowMessage)
+            GrupoScreen(viewModel = cadastroViewModel, rbacPermissions = rbacPermissions, onShowMessage = onShowMessage)
         }
         composable(AppSection.SUBGRUPO.route) {
-            SubGrupoScreen(viewModel = cadastroViewModel, onShowMessage = onShowMessage)
+            SubGrupoScreen(viewModel = cadastroViewModel, rbacPermissions = rbacPermissions, onShowMessage = onShowMessage)
         }
         composable(AppSection.MATERIAL.route) {
-            MaterialScreen(viewModel = cadastroViewModel, onShowMessage = onShowMessage)
+            MaterialScreen(viewModel = cadastroViewModel, rbacPermissions = rbacPermissions, onShowMessage = onShowMessage)
         }
         composable(AppSection.MARCA.route) {
-            MarcaScreen(viewModel = cadastroViewModel, onShowMessage = onShowMessage)
+            MarcaScreen(viewModel = cadastroViewModel, rbacPermissions = rbacPermissions, onShowMessage = onShowMessage)
         }
         composable(AppSection.MODELO.route) {
-            ModeloScreen(viewModel = cadastroViewModel, onShowMessage = onShowMessage)
+            ModeloScreen(viewModel = cadastroViewModel, rbacPermissions = rbacPermissions, onShowMessage = onShowMessage)
         }
         composable(AppSection.BAIXA.route) {
             BaixaScreen(

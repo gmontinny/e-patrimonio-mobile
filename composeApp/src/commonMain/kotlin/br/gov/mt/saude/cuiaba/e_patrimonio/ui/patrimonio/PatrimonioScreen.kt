@@ -833,14 +833,19 @@ private fun PatrimonioDadosTab(
             )
         }
 
-        // Localização Organizacional
+        // Localização Organizacional (Cascata Ente → UG → Secretaria → Setor → Local)
+        val secretariasDisponiveis = if (form.selectedUnidadeGestora != null) {
+            form.secretariasFiltradas
+        } else {
+            secretarias
+        }
         DropdownSelector(
             label = "Secretaria *",
-            items = secretarias,
+            items = secretariasDisponiveis,
             selectedItem = form.selectedSecretaria,
-            itemLabel = { it.nomsecretaria },
+            itemLabel = { it.displayLabel() },
             onItemSelected = onSecretariaSelected,
-            enabled = editable
+            enabled = editable && (entes.isEmpty() || form.selectedEnte == null || form.selectedUnidadeGestora != null)
         )
         DropdownSelector(
             label = "Setor *",
@@ -1118,7 +1123,7 @@ private fun PatrimonioMapaTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             PlatformGpsCaptureButton(
-                label = "Capturar GPS",
+                label = "Capturar GPS Atual",
                 enabled = !form.isReadOnlyBaixado,
                 onLocationCaptured = onCoordenadaCapturada,
                 onError = onError
@@ -1146,6 +1151,7 @@ private fun PatrimonioMapaTab(
             initialZoom = 14.0,
             pins = pins,
             interactiveSelection = !form.isReadOnlyBaixado,
+            confirmLabel = "Confirmar Localização",
             onMapTap = onCoordenadaCapturada,
             modifier = Modifier
                 .fillMaxWidth()

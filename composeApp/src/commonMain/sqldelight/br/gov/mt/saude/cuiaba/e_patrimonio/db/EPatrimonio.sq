@@ -333,12 +333,15 @@ UPDATE modelo SET flag = 0, version = ? WHERE idmodelo = ?;
 CREATE TABLE secretaria (
     idsecretaria INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     nomsecretaria TEXT NOT NULL,
+    sigla TEXT,
+    unidade_gestora_id INTEGER,
     flag INTEGER NOT NULL DEFAULT 0,
     version INTEGER NOT NULL DEFAULT 0
 );
 
 insertOrReplaceSecretaria:
-INSERT OR REPLACE INTO secretaria(idsecretaria, nomsecretaria, flag, version) VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO secretaria(idsecretaria, nomsecretaria, sigla, unidade_gestora_id, flag, version)
+VALUES (?, ?, ?, ?, ?, ?);
 
 deleteSyncedSecretarias:
 DELETE FROM secretaria WHERE flag = 0;
@@ -347,7 +350,12 @@ deleteAllSecretarias:
 DELETE FROM secretaria;
 
 selectAllSecretarias:
-SELECT * FROM secretaria ORDER BY nomsecretaria;
+SELECT * FROM secretaria ORDER BY COALESCE(sigla, nomsecretaria), nomsecretaria;
+
+selectSecretariasByUnidadeGestora:
+SELECT * FROM secretaria
+WHERE unidade_gestora_id = ? OR unidade_gestora_id IS NULL
+ORDER BY COALESCE(sigla, nomsecretaria), nomsecretaria;
 
 selectSecretariaById:
 SELECT * FROM secretaria WHERE idsecretaria = ? LIMIT 1;

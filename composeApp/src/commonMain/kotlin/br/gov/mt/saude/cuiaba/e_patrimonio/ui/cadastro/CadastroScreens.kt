@@ -45,6 +45,7 @@ import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Marca
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Material
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Modelo
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.model.SubGrupo
+import br.gov.mt.saude.cuiaba.e_patrimonio.domain.model.RbacPermissions
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.ConfirmActionDialog
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.DropdownSelector
 import br.gov.mt.saude.cuiaba.e_patrimonio.ui.components.EmptyListState
@@ -55,6 +56,7 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 @Composable
 fun GrupoScreen(
     viewModel: CadastroViewModel,
+    rbacPermissions: RbacPermissions = RbacPermissions(isOfflineFallback = true),
     onShowMessage: (String) -> Unit
 ) {
     val feedback by viewModel.feedback.collectAsState()
@@ -68,12 +70,20 @@ fun GrupoScreen(
     val query by viewModel.grupoQuery.collectAsState()
     val grupos by viewModel.gruposFiltrados.collectAsState()
 
+    val canInsert = rbacPermissions.canInsert(RbacPermissions.RESOURCE_CATALOGO)
+    val canUpdate = rbacPermissions.canUpdate(RbacPermissions.RESOURCE_CATALOGO)
+    val canDelete = rbacPermissions.canDelete(RbacPermissions.RESOURCE_CATALOGO)
+
     GrupoScreenContent(
         query = query,
         grupos = grupos,
         onQueryChange = viewModel::setGrupoQuery,
         onSalvar = viewModel::salvarGrupo,
-        onDeletar = viewModel::deletarGrupo
+        onDeletar = viewModel::deletarGrupo,
+        canInsert = canInsert,
+        canUpdate = canUpdate,
+        canDelete = canDelete,
+        initialTab = if (canInsert || canUpdate) 0 else 1
     )
 }
 
@@ -84,12 +94,16 @@ fun GrupoScreenContent(
     onQueryChange: (String) -> Unit,
     onSalvar: (Long?, String) -> Unit,
     onDeletar: (Grupo) -> Unit,
+    canInsert: Boolean = true,
+    canUpdate: Boolean = true,
+    canDelete: Boolean = true,
     initialTab: Int = 0
 ) {
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var editingId by remember { mutableStateOf<Long?>(null) }
     var descricao by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<Grupo?>(null) }
+    val canSubmitForm = if (editingId == null) canInsert else canUpdate
 
     pendingDelete?.let { item ->
         ConfirmActionDialog(
@@ -122,10 +136,14 @@ fun GrupoScreenContent(
                     text = if (editingId == null) "Novo Grupo" else "Editando Grupo #$editingId",
                     style = MaterialTheme.typography.titleMedium
                 )
+                if (!canSubmitForm) {
+                    ReadOnlyCatalogoNotice()
+                }
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
                     label = { Text("Descrição do Grupo") },
+                    enabled = canSubmitForm,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -138,6 +156,7 @@ fun GrupoScreenContent(
                                 descricao = ""
                             }
                         },
+                        enabled = canSubmitForm,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(if (editingId == null) "Salvar" else "Atualizar")
@@ -177,6 +196,8 @@ fun GrupoScreenContent(
                                 title = item.descgrupo,
                                 subtitle = "Código: ${item.idgrupo}",
                                 isPending = item.flag == 1,
+                                canEdit = canUpdate,
+                                canDelete = canDelete,
                                 onEdit = {
                                     editingId = item.idgrupo
                                     descricao = item.descgrupo
@@ -195,6 +216,7 @@ fun GrupoScreenContent(
 @Composable
 fun SubGrupoScreen(
     viewModel: CadastroViewModel,
+    rbacPermissions: RbacPermissions = RbacPermissions(isOfflineFallback = true),
     onShowMessage: (String) -> Unit
 ) {
     val feedback by viewModel.feedback.collectAsState()
@@ -209,13 +231,21 @@ fun SubGrupoScreen(
     val query by viewModel.subGrupoQuery.collectAsState()
     val subGrupos by viewModel.subGruposFiltrados.collectAsState()
 
+    val canInsert = rbacPermissions.canInsert(RbacPermissions.RESOURCE_CATALOGO)
+    val canUpdate = rbacPermissions.canUpdate(RbacPermissions.RESOURCE_CATALOGO)
+    val canDelete = rbacPermissions.canDelete(RbacPermissions.RESOURCE_CATALOGO)
+
     SubGrupoScreenContent(
         grupos = grupos,
         query = query,
         subGrupos = subGrupos,
         onQueryChange = viewModel::setSubGrupoQuery,
         onSalvar = viewModel::salvarSubGrupo,
-        onDeletar = viewModel::deletarSubGrupo
+        onDeletar = viewModel::deletarSubGrupo,
+        canInsert = canInsert,
+        canUpdate = canUpdate,
+        canDelete = canDelete,
+        initialTab = if (canInsert || canUpdate) 0 else 1
     )
 }
 
@@ -227,6 +257,9 @@ fun SubGrupoScreenContent(
     onQueryChange: (String) -> Unit,
     onSalvar: (Long?, Int?, String) -> Unit,
     onDeletar: (SubGrupo) -> Unit,
+    canInsert: Boolean = true,
+    canUpdate: Boolean = true,
+    canDelete: Boolean = true,
     initialTab: Int = 0
 ) {
     val grupoMap = remember(grupos) { grupos.associateBy { it.idgrupo.toInt() } }
@@ -236,6 +269,7 @@ fun SubGrupoScreenContent(
     var selectedGrupo by remember { mutableStateOf<Grupo?>(null) }
     var descricao by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<SubGrupo?>(null) }
+    val canSubmitForm = if (editingId == null) canInsert else canUpdate
 
     pendingDelete?.let { item ->
         ConfirmActionDialog(
@@ -268,17 +302,22 @@ fun SubGrupoScreenContent(
                     text = if (editingId == null) "Novo SubGrupo" else "Editando SubGrupo #$editingId",
                     style = MaterialTheme.typography.titleMedium
                 )
+                if (!canSubmitForm) {
+                    ReadOnlyCatalogoNotice()
+                }
                 DropdownSelector(
                     label = "Grupo",
                     items = grupos,
                     selectedItem = selectedGrupo,
                     itemLabel = { it.descgrupo },
-                    onItemSelected = { selectedGrupo = it }
+                    onItemSelected = { selectedGrupo = it },
+                    enabled = canSubmitForm
                 )
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
                     label = { Text("Descrição do SubGrupo") },
+                    enabled = canSubmitForm,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -293,6 +332,7 @@ fun SubGrupoScreenContent(
                                 selectedGrupo = null
                             }
                         },
+                        enabled = canSubmitForm,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(if (editingId == null) "Salvar" else "Atualizar")
@@ -334,6 +374,8 @@ fun SubGrupoScreenContent(
                                 title = item.descsubgrupo,
                                 subtitle = "Código: ${item.idsubgrupo} • $nomeGrupo",
                                 isPending = item.flag == 1,
+                                canEdit = canUpdate,
+                                canDelete = canDelete,
                                 onEdit = {
                                     editingId = item.idsubgrupo
                                     selectedGrupo = grupoMap[item.idgrupo]
@@ -353,6 +395,7 @@ fun SubGrupoScreenContent(
 @Composable
 fun MaterialScreen(
     viewModel: CadastroViewModel,
+    rbacPermissions: RbacPermissions = RbacPermissions(isOfflineFallback = true),
     onShowMessage: (String) -> Unit
 ) {
     val feedback by viewModel.feedback.collectAsState()
@@ -368,6 +411,10 @@ fun MaterialScreen(
     val query by viewModel.materialQuery.collectAsState()
     val materiais by viewModel.materiaisFiltrados.collectAsState()
 
+    val canInsert = rbacPermissions.canInsert(RbacPermissions.RESOURCE_CATALOGO)
+    val canUpdate = rbacPermissions.canUpdate(RbacPermissions.RESOURCE_CATALOGO)
+    val canDelete = rbacPermissions.canDelete(RbacPermissions.RESOURCE_CATALOGO)
+
     MaterialScreenContent(
         grupos = grupos,
         todosSubGrupos = todosSubGrupos,
@@ -375,7 +422,11 @@ fun MaterialScreen(
         materiais = materiais,
         onQueryChange = viewModel::setMaterialQuery,
         onSalvar = viewModel::salvarMaterial,
-        onDeletar = viewModel::deletarMaterial
+        onDeletar = viewModel::deletarMaterial,
+        canInsert = canInsert,
+        canUpdate = canUpdate,
+        canDelete = canDelete,
+        initialTab = if (canInsert || canUpdate) 0 else 1
     )
 }
 
@@ -388,6 +439,9 @@ fun MaterialScreenContent(
     onQueryChange: (String) -> Unit,
     onSalvar: (Long?, Int?, String) -> Unit,
     onDeletar: (Material) -> Unit,
+    canInsert: Boolean = true,
+    canUpdate: Boolean = true,
+    canDelete: Boolean = true,
     initialTab: Int = 0
 ) {
     val subGrupoMap = remember(todosSubGrupos) { todosSubGrupos.associateBy { it.idsubgrupo.toInt() } }
@@ -399,6 +453,7 @@ fun MaterialScreenContent(
     var selectedSubGrupo by remember { mutableStateOf<SubGrupo?>(null) }
     var descricao by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<Material?>(null) }
+    val canSubmitForm = if (editingId == null) canInsert else canUpdate
 
     val subGruposDoGrupo = remember(selectedGrupo, todosSubGrupos) {
         val gId = selectedGrupo?.idgrupo?.toInt()
@@ -436,6 +491,9 @@ fun MaterialScreenContent(
                     text = if (editingId == null) "Novo Material" else "Editando Material #$editingId",
                     style = MaterialTheme.typography.titleMedium
                 )
+                if (!canSubmitForm) {
+                    ReadOnlyCatalogoNotice()
+                }
                 DropdownSelector(
                     label = "Grupo (filtro)",
                     items = grupos,
@@ -444,19 +502,22 @@ fun MaterialScreenContent(
                     onItemSelected = {
                         selectedGrupo = it
                         selectedSubGrupo = null
-                    }
+                    },
+                    enabled = canSubmitForm
                 )
                 DropdownSelector(
                     label = "SubGrupo",
                     items = subGruposDoGrupo,
                     selectedItem = selectedSubGrupo,
                     itemLabel = { it.descsubgrupo },
-                    onItemSelected = { selectedSubGrupo = it }
+                    onItemSelected = { selectedSubGrupo = it },
+                    enabled = canSubmitForm
                 )
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
                     label = { Text("Descrição do Material") },
+                    enabled = canSubmitForm,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -472,6 +533,7 @@ fun MaterialScreenContent(
                                 selectedSubGrupo = null
                             }
                         },
+                        enabled = canSubmitForm,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(if (editingId == null) "Salvar" else "Atualizar")
@@ -515,6 +577,8 @@ fun MaterialScreenContent(
                                 title = item.descmaterial,
                                 subtitle = "Código: ${item.idmaterial} • $nomeSg",
                                 isPending = item.flag == 1,
+                                canEdit = canUpdate,
+                                canDelete = canDelete,
                                 onEdit = {
                                     editingId = item.idmaterial
                                     selectedSubGrupo = sg
@@ -535,6 +599,7 @@ fun MaterialScreenContent(
 @Composable
 fun MarcaScreen(
     viewModel: CadastroViewModel,
+    rbacPermissions: RbacPermissions = RbacPermissions(isOfflineFallback = true),
     onShowMessage: (String) -> Unit
 ) {
     val feedback by viewModel.feedback.collectAsState()
@@ -548,12 +613,20 @@ fun MarcaScreen(
     val query by viewModel.marcaQuery.collectAsState()
     val marcas by viewModel.marcasFiltradas.collectAsState()
 
+    val canInsert = rbacPermissions.canInsert(RbacPermissions.RESOURCE_CATALOGO)
+    val canUpdate = rbacPermissions.canUpdate(RbacPermissions.RESOURCE_CATALOGO)
+    val canDelete = rbacPermissions.canDelete(RbacPermissions.RESOURCE_CATALOGO)
+
     MarcaScreenContent(
         query = query,
         marcas = marcas,
         onQueryChange = viewModel::setMarcaQuery,
         onSalvar = viewModel::salvarMarca,
-        onDeletar = viewModel::deletarMarca
+        onDeletar = viewModel::deletarMarca,
+        canInsert = canInsert,
+        canUpdate = canUpdate,
+        canDelete = canDelete,
+        initialTab = if (canInsert || canUpdate) 0 else 1
     )
 }
 
@@ -564,12 +637,16 @@ fun MarcaScreenContent(
     onQueryChange: (String) -> Unit,
     onSalvar: (Long?, String) -> Unit,
     onDeletar: (Marca) -> Unit,
+    canInsert: Boolean = true,
+    canUpdate: Boolean = true,
+    canDelete: Boolean = true,
     initialTab: Int = 0
 ) {
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     var editingId by remember { mutableStateOf<Long?>(null) }
     var descricao by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<Marca?>(null) }
+    val canSubmitForm = if (editingId == null) canInsert else canUpdate
 
     pendingDelete?.let { item ->
         ConfirmActionDialog(
@@ -602,10 +679,14 @@ fun MarcaScreenContent(
                     text = if (editingId == null) "Nova Marca" else "Editando Marca #$editingId",
                     style = MaterialTheme.typography.titleMedium
                 )
+                if (!canSubmitForm) {
+                    ReadOnlyCatalogoNotice()
+                }
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
                     label = { Text("Descrição da Marca") },
+                    enabled = canSubmitForm,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -618,6 +699,7 @@ fun MarcaScreenContent(
                                 descricao = ""
                             }
                         },
+                        enabled = canSubmitForm,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(if (editingId == null) "Salvar" else "Atualizar")
@@ -657,6 +739,8 @@ fun MarcaScreenContent(
                                 title = item.descmarca,
                                 subtitle = "Código: ${item.idmarca}",
                                 isPending = item.flag == 1,
+                                canEdit = canUpdate,
+                                canDelete = canDelete,
                                 onEdit = {
                                     editingId = item.idmarca
                                     descricao = item.descmarca
@@ -675,6 +759,7 @@ fun MarcaScreenContent(
 @Composable
 fun ModeloScreen(
     viewModel: CadastroViewModel,
+    rbacPermissions: RbacPermissions = RbacPermissions(isOfflineFallback = true),
     onShowMessage: (String) -> Unit
 ) {
     val feedback by viewModel.feedback.collectAsState()
@@ -689,13 +774,21 @@ fun ModeloScreen(
     val query by viewModel.modeloQuery.collectAsState()
     val modelos by viewModel.modelosFiltrados.collectAsState()
 
+    val canInsert = rbacPermissions.canInsert(RbacPermissions.RESOURCE_CATALOGO)
+    val canUpdate = rbacPermissions.canUpdate(RbacPermissions.RESOURCE_CATALOGO)
+    val canDelete = rbacPermissions.canDelete(RbacPermissions.RESOURCE_CATALOGO)
+
     ModeloScreenContent(
         marcas = marcas,
         query = query,
         modelos = modelos,
         onQueryChange = viewModel::setModeloQuery,
         onSalvar = viewModel::salvarModelo,
-        onDeletar = viewModel::deletarModelo
+        onDeletar = viewModel::deletarModelo,
+        canInsert = canInsert,
+        canUpdate = canUpdate,
+        canDelete = canDelete,
+        initialTab = if (canInsert || canUpdate) 0 else 1
     )
 }
 
@@ -707,6 +800,9 @@ fun ModeloScreenContent(
     onQueryChange: (String) -> Unit,
     onSalvar: (Long?, Int?, String) -> Unit,
     onDeletar: (Modelo) -> Unit,
+    canInsert: Boolean = true,
+    canUpdate: Boolean = true,
+    canDelete: Boolean = true,
     initialTab: Int = 0
 ) {
     val marcaMap = remember(marcas) { marcas.associateBy { it.idmarca.toInt() } }
@@ -716,6 +812,7 @@ fun ModeloScreenContent(
     var selectedMarca by remember { mutableStateOf<Marca?>(null) }
     var descricao by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<Modelo?>(null) }
+    val canSubmitForm = if (editingId == null) canInsert else canUpdate
 
     pendingDelete?.let { item ->
         ConfirmActionDialog(
@@ -748,17 +845,22 @@ fun ModeloScreenContent(
                     text = if (editingId == null) "Novo Modelo" else "Editando Modelo #$editingId",
                     style = MaterialTheme.typography.titleMedium
                 )
+                if (!canSubmitForm) {
+                    ReadOnlyCatalogoNotice()
+                }
                 DropdownSelector(
                     label = "Marca",
                     items = marcas,
                     selectedItem = selectedMarca,
                     itemLabel = { it.descmarca },
-                    onItemSelected = { selectedMarca = it }
+                    onItemSelected = { selectedMarca = it },
+                    enabled = canSubmitForm
                 )
                 OutlinedTextField(
                     value = descricao,
                     onValueChange = { descricao = it },
                     label = { Text("Descrição do Modelo") },
+                    enabled = canSubmitForm,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -773,6 +875,7 @@ fun ModeloScreenContent(
                                 selectedMarca = null
                             }
                         },
+                        enabled = canSubmitForm,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(if (editingId == null) "Salvar" else "Atualizar")
@@ -814,6 +917,8 @@ fun ModeloScreenContent(
                                 title = item.descmodelo,
                                 subtitle = "Código: ${item.idmodelo} • $nomeMarca",
                                 isPending = item.flag == 1,
+                                canEdit = canUpdate,
+                                canDelete = canDelete,
                                 onEdit = {
                                     editingId = item.idmodelo
                                     selectedMarca = marcaMap[item.idmarca]
@@ -831,10 +936,21 @@ fun ModeloScreenContent(
 }
 
 @Composable
+private fun ReadOnlyCatalogoNotice() {
+    Text(
+        text = "Modo somente leitura: seu perfil não possui permissão RBAC de criação/alteração no catálogo.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
 private fun CadastroItemCard(
     title: String,
     subtitle: String,
     isPending: Boolean,
+    canEdit: Boolean = true,
+    canDelete: Boolean = true,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -856,11 +972,15 @@ private fun CadastroItemCard(
                     PendingSyncChip()
                 }
             }
-            IconButton(onClick = onEdit) {
-                Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
+            if (canEdit) {
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Default.Edit, contentDescription = "Editar", tint = MaterialTheme.colorScheme.primary)
+                }
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = MaterialTheme.colorScheme.error)
+            if (canDelete) {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Excluir", tint = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

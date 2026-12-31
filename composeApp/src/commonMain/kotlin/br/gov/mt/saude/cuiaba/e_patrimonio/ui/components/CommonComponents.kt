@@ -337,7 +337,7 @@ fun PatrimonioDetailCard(
                 color = MaterialTheme.colorScheme.primary
             )
             DetailLine("Serial", detalhe.patrimonio.serialpatrimonio.orEmpty().ifBlank { "-" })
-            DetailLine("Secretaria", detalhe.secretaria?.nomsecretaria ?: "-")
+            DetailLine("Secretaria", detalhe.secretaria?.displayLabel() ?: "-")
             DetailLine("Setor", detalhe.setor?.nomsetor ?: "-")
             DetailLine("Local", detalhe.local?.desclocal ?: "-")
             DetailLine("Grupo / SubGrupo", "${detalhe.grupo?.descgrupo ?: "-"} / ${detalhe.subGrupo?.descsubgrupo ?: "-"}")

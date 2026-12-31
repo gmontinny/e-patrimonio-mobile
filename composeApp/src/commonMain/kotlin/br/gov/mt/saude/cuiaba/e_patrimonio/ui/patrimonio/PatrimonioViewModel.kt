@@ -80,6 +80,7 @@ data class PatrimonioFormState(
     val depreciavel: Boolean = true,
     // Listas em cascata
     val unidadesGestoras: List<UnidadeGestora> = emptyList(),
+    val secretariasFiltradas: List<Secretaria> = emptyList(),
     val setores: List<Setor> = emptyList(),
     val locais: List<Local> = emptyList(),
     val subGrupos: List<SubGrupo> = emptyList(),
@@ -304,7 +305,13 @@ class PatrimonioViewModel(
             it.copy(
                 selectedEnte = ente,
                 selectedUnidadeGestora = null,
-                unidadesGestoras = emptyList()
+                selectedSecretaria = null,
+                selectedSetor = null,
+                selectedLocal = null,
+                unidadesGestoras = emptyList(),
+                secretariasFiltradas = emptyList(),
+                setores = emptyList(),
+                locais = emptyList()
             )
         }
         viewModelScope.launch {
@@ -314,7 +321,21 @@ class PatrimonioViewModel(
     }
 
     fun onUnidadeGestoraSelected(ug: UnidadeGestora) {
-        _form.update { it.copy(selectedUnidadeGestora = ug) }
+        _form.update {
+            it.copy(
+                selectedUnidadeGestora = ug,
+                selectedSecretaria = null,
+                selectedSetor = null,
+                selectedLocal = null,
+                secretariasFiltradas = emptyList(),
+                setores = emptyList(),
+                locais = emptyList()
+            )
+        }
+        viewModelScope.launch {
+            val secs = repository.listarSecretariasPorUnidadeGestora(ug.id)
+            _form.update { it.copy(secretariasFiltradas = secs) }
+        }
     }
 
     fun onSecretariaSelected(secretaria: Secretaria) {
@@ -432,6 +453,9 @@ class PatrimonioViewModel(
         viewModelScope.launch {
             val detalhes = repository.resolverDetalhesPatrimonio(patrimonio)
             val ugs = detalhes.ente?.let { repository.listarUnidadesGestorasPorEnte(it.id) }.orEmpty()
+            val secretariasFiltradas = detalhes.unidadeGestora?.let {
+                repository.listarSecretariasPorUnidadeGestora(it.id)
+            }.orEmpty()
             val setores = detalhes.secretaria?.let {
                 repository.listarSetoresPorSecretaria(it.idsecretaria.toInt())
             }.orEmpty()
@@ -492,6 +516,7 @@ class PatrimonioViewModel(
                 },
                 depreciavel = patrimonio.depreciavel,
                 unidadesGestoras = ugs,
+                secretariasFiltradas = secretariasFiltradas,
                 setores = setores,
                 locais = locais,
                 subGrupos = subGrupos,

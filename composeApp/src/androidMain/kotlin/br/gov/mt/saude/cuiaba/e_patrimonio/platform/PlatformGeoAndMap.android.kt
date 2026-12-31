@@ -24,16 +24,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -50,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,6 +87,7 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.offline.OfflineManager
@@ -517,6 +524,7 @@ actual fun PlatformMapLibreView(
     polygonsGeoJson: String?,
     walkVertices: List<GeoPoint>,
     interactiveSelection: Boolean,
+    confirmLabel: String,
     onMapTap: ((GeoPoint) -> Unit)?,
     modifier: Modifier
 ) {
@@ -533,13 +541,25 @@ actual fun PlatformMapLibreView(
     var offlineStatus by remember { mutableStateOf<String?>(null) }
     var mapReadyStyle by remember { mutableStateOf<Style?>(null) }
     var appliedStyleKey by remember { mutableStateOf<String?>(null) }
+    var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
+    var listenersAttached by remember { mutableStateOf(false) }
+
+    val safeLat = if (GeoValidator.isValid(centerLatitude, centerLongitude)) centerLatitude else GeoValidator.CUIABA_LAT
+    val safeLon = if (GeoValidator.isValid(centerLatitude, centerLongitude)) centerLongitude else GeoValidator.CUIABA_LON
+
+    // Estado da mira central (ajuste fino por arrasto com confirmação explícita)
+    var appliedCenter by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var draftPoint by remember(safeLat, safeLon) { mutableStateOf(GeoPoint(safeLat, safeLon)) }
+    var hasPendingMove by remember(safeLat, safeLon) { mutableStateOf(false) }
+    var isCameraMoving by remember { mutableStateOf(false) }
+
+    val currentInteractive by rememberUpdatedState(interactiveSelection)
+    val currentSafeCenter by rememberUpdatedState(safeLat to safeLon)
+    val currentOnConfirm by rememberUpdatedState(onMapTap)
 
     LaunchedEffect(tilesBaseUrl) {
         usingLocalMartin = probeMartinCatalog(tilesBaseUrl)
     }
-
-    val safeLat = if (GeoValidator.isValid(centerLatitude, centerLongitude)) centerLatitude else GeoValidator.CUIABA_LAT
-    val safeLon = if (GeoValidator.isValid(centerLatitude, centerLongitude)) centerLongitude else GeoValidator.CUIABA_LON
 
     val mapView = remember {
         MapView(context).apply {
@@ -575,6 +595,25 @@ actual fun PlatformMapLibreView(
         applyOverlaySources(style, pins, route, polygonsGeoJson, walkVertices)
     }
 
+    // Centraliza a câmera somente quando a coordenada externa muda (ex.: GPS capturado ou outro registro)
+    LaunchedEffect(safeLat, safeLon, initialZoom, mapRef) {
+        val map = mapRef ?: return@LaunchedEffect
+        val targetPair = safeLat to safeLon
+        if (appliedCenter != targetPair) {
+            appliedCenter = targetPair
+            map.moveCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(LatLng(safeLat, safeLon))
+                        .zoom(initialZoom)
+                        .build()
+                )
+            )
+            draftPoint = GeoPoint(safeLat, safeLon)
+            hasPendingMove = false
+        }
+    }
+
     Box(modifier = modifier) {
         AndroidView(
             factory = { mapView },
@@ -582,14 +621,64 @@ actual fun PlatformMapLibreView(
                 val localAvailable = usingLocalMartin ?: return@AndroidView
                 val targetStyleKey = if (localAvailable) "martin:$tilesBaseUrl" else "openfreemap"
                 view.getMapAsync { map ->
-                    map.moveCamera(
-                        CameraUpdateFactory.newCameraPosition(
-                            CameraPosition.Builder()
-                                .target(LatLng(safeLat, safeLon))
-                                .zoom(initialZoom)
-                                .build()
-                        )
-                    )
+                    if (mapRef !== map) {
+                        mapRef = map
+                    }
+
+                    if (!listenersAttached) {
+                        listenersAttached = true
+                        map.addOnCameraMoveStartedListener { reason ->
+                            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                                isCameraMoving = true
+                            }
+                        }
+                        map.addOnCameraMoveListener {
+                            if (!currentInteractive) return@addOnCameraMoveListener
+                            val target = map.cameraPosition.target ?: return@addOnCameraMoveListener
+                            if (GeoValidator.isValid(target.latitude, target.longitude)) {
+                                draftPoint = GeoPoint(target.latitude, target.longitude)
+                                val (origLat, origLon) = currentSafeCenter
+                                hasPendingMove = GeoValidator.haversineDistanceMeters(
+                                    origLat,
+                                    origLon,
+                                    target.latitude,
+                                    target.longitude
+                                ) > 0.8
+                            }
+                        }
+                        map.addOnCameraIdleListener {
+                            isCameraMoving = false
+                            if (!currentInteractive) return@addOnCameraIdleListener
+                            val target = map.cameraPosition.target ?: return@addOnCameraIdleListener
+                            if (GeoValidator.isValid(target.latitude, target.longitude)) {
+                                draftPoint = GeoPoint(target.latitude, target.longitude)
+                                val (origLat, origLon) = currentSafeCenter
+                                hasPendingMove = GeoValidator.haversineDistanceMeters(
+                                    origLat,
+                                    origLon,
+                                    target.latitude,
+                                    target.longitude
+                                ) > 0.8
+                            }
+                        }
+                        map.addOnMapClickListener { latLng ->
+                            if (currentInteractive && GeoValidator.isValid(latLng.latitude, latLng.longitude)) {
+                                // Anima a mira central até o ponto tocado para confirmação explícita
+                                map.animateCamera(CameraUpdateFactory.newLatLng(latLng))
+                                draftPoint = GeoPoint(latLng.latitude, latLng.longitude)
+                                val (origLat, origLon) = currentSafeCenter
+                                hasPendingMove = GeoValidator.haversineDistanceMeters(
+                                    origLat,
+                                    origLon,
+                                    latLng.latitude,
+                                    latLng.longitude
+                                ) > 0.8
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    }
 
                     val styleBuilder = if (localAvailable) {
                         Style.Builder().fromJson(GeoValidator.buildMtVectorStyleJson(tilesBaseUrl))
@@ -606,19 +695,36 @@ actual fun PlatformMapLibreView(
                     } else {
                         map.style?.let { applyOverlaySources(it, pins, route, polygonsGeoJson, walkVertices) }
                     }
-
-                    if (interactiveSelection && onMapTap != null) {
-                        map.addOnMapClickListener { latLng ->
-                            if (GeoValidator.isValid(latLng.latitude, latLng.longitude)) {
-                                onMapTap(GeoPoint(latLng.latitude, latLng.longitude))
-                            }
-                            true
-                        }
-                    }
                 }
             },
             modifier = Modifier.fillMaxSize()
         )
+
+        // Pino central fixo (mira) para ajuste fino por arrasto em telas Touch/Tablet
+        if (interactiveSelection) {
+            Box(
+                modifier = Modifier.align(Alignment.Center),
+                contentAlignment = Alignment.Center
+            ) {
+                // Ponto exato da mira no centro do viewport
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                            shape = CircleShape
+                        )
+                )
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = "Mira central de localização",
+                    tint = if (hasPendingMove) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .offset(y = if (isCameraMoving) (-24).dp else (-18).dp)
+                )
+            }
+        }
 
         // Badge de origem do mapa + botão de cache offline Cuiabá/MT
         Row(
@@ -666,7 +772,72 @@ actual fun PlatformMapLibreView(
             }
         }
 
-        if (interactiveSelection || offlineStatus != null) {
+        // Barra inferior com coordenada SRID 4326 (6 casas decimais) e confirmação explícita
+        if (interactiveSelection && onMapTap != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(8.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                shadowElevation = 4.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val latStr = GeoValidator.formatCoordinateFixed(draftPoint.latitude, 6)
+                    val lonStr = GeoValidator.formatCoordinateFixed(draftPoint.longitude, 6)
+                    Text(
+                        text = offlineStatus ?: if (hasPendingMove) {
+                            "Nova posição (SRID 4326): $latStr, $lonStr"
+                        } else {
+                            "Arraste o mapa para ajustar a mira • $latStr, $lonStr"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (hasPendingMove) FontWeight.Bold else FontWeight.Medium,
+                        color = if (hasPendingMove) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+
+                    if (hasPendingMove) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    hasPendingMove = false
+                                    draftPoint = GeoPoint(safeLat, safeLon)
+                                    mapRef?.animateCamera(
+                                        CameraUpdateFactory.newLatLng(LatLng(safeLat, safeLon))
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Cancelar / Restaurar", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Button(
+                                onClick = {
+                                    val confirmed = draftPoint
+                                    hasPendingMove = false
+                                    currentOnConfirm?.invoke(confirmed)
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(confirmLabel, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (offlineStatus != null) {
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -676,7 +847,7 @@ actual fun PlatformMapLibreView(
                 shadowElevation = 2.dp
             ) {
                 Text(
-                    text = offlineStatus ?: "Toque no mapa para ajustar a coordenada (SRID 4326)",
+                    text = offlineStatus!!,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)

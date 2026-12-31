@@ -148,6 +148,24 @@ class GeoAndRbacTest {
         assertFalse(TipoImovel.GLEBA.depreciavelPadrao)
         assertTrue(TipoImovel.EDIFICACAO.depreciavelPadrao)
         assertTrue(TipoImovel.SALA_COMERCIAL.depreciavelPadrao)
+
+        val secComSigla = br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Secretaria(
+            idsecretaria = 1,
+            nomsecretaria = "Secretaria de Estado de Saúde",
+            sigla = "ses",
+            unidadeGestoraId = 5
+        )
+        assertEquals("SES - Secretaria de Estado de Saúde", secComSigla.displayLabel())
+
+        val secSemSigla = br.gov.mt.saude.cuiaba.e_patrimonio.data.model.Secretaria(
+            idsecretaria = 2,
+            nomsecretaria = "Secretaria Geral",
+            sigla = null
+        )
+        assertEquals("Secretaria Geral", secSemSigla.displayLabel())
+
+        assertEquals("-15.601400", GeoValidator.formatCoordinateFixed(-15.6014, 6))
+        assertEquals("-15.601400, -56.097900", GeoValidator.formatPair(-15.6014, -56.0979))
     }
 
     @Test

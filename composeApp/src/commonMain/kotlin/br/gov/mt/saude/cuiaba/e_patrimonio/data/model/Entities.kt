@@ -131,9 +131,16 @@ data class Patrimonio(
 data class Secretaria(
     @SerialName("idsecretaria") val idsecretaria: Long = 0,
     @SerialName("nomsecretaria") val nomsecretaria: String = "",
+    @SerialName("sigla") val sigla: String? = null,
+    @SerialName("unidade_gestora_id") val unidadeGestoraId: Long? = null,
     @SerialName("flag") val flag: Int = 0,
     @SerialName("version") val version: Long = 0
-)
+) {
+    fun displayLabel(): String {
+        val cleanSigla = sigla?.trim()?.takeIf { it.isNotEmpty() }?.uppercase()
+        return if (cleanSigla != null) "$cleanSigla - $nomsecretaria" else nomsecretaria
+    }
+}
 
 @Serializable
 data class Setor(

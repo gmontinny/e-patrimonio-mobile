@@ -115,6 +115,7 @@ expect fun PlatformMapLibreView(
     polygonsGeoJson: String? = null,
     walkVertices: List<GeoPoint> = emptyList(),
     interactiveSelection: Boolean = false,
+    confirmLabel: String = "Confirmar Localização",
     onMapTap: ((GeoPoint) -> Unit)? = null,
     modifier: Modifier = Modifier
 )

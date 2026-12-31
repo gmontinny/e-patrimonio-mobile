@@ -3,10 +3,12 @@ package br.gov.mt.saude.cuiaba.e_patrimonio
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.AjusteValorContabilResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.AnexoResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.ApiException
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.FornecedorResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.GrupoResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.HalCollectionParser
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.ImovelResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.JwtPayloadDecoder
+import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.SetorResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.SobreposicaoImovelResponseDto
 import br.gov.mt.saude.cuiaba.e_patrimonio.domain.util.MediaHashUtils
 import kotlin.test.Test
@@ -248,6 +250,58 @@ class ApiParsersAndJwtTest {
         assertEquals(1, sobreposicoes.size)
         assertEquals("IMV-002", sobreposicoes.first().bemIdSobreposto)
         assertEquals(320.75, sobreposicoes.first().areaIntersecaoM2, 0.01)
+
+        val secretariasRaw = """
+            {
+              "_embedded": {
+                "secretariaResponseList": [
+                  {"id": 1, "descricao": "Secretaria de Estado de Planejamento e Gestão", "sigla": "SEPLAG", "unidadeGestoraId": 10, "version": 2},
+                  {"id": 2, "descricao": "Secretaria Sem Sigla", "version": 0}
+                ]
+              }
+            }
+        """.trimIndent()
+        val secretarias = HalCollectionParser.parseList(
+            secretariasRaw,
+            br.gov.mt.saude.cuiaba.e_patrimonio.data.remote.SecretariaResponseDto.serializer()
+        )
+        assertEquals(2, secretarias.size)
+        assertEquals("SEPLAG", secretarias[0].sigla)
+        assertEquals(10L, secretarias[0].unidadeGestoraId)
+        assertNull(secretarias[1].sigla)
+        assertNull(secretarias[1].unidadeGestoraId)
+    }
+
+    @Test
+    fun halParserHandlesNullFieldsInSetorAndFornecedorResponses() {
+        val setorRaw = """
+            {
+              "_embedded": {
+                "setorResponseList": [
+                  {"id": 1, "descricao": "Coordenadoria de Planejamento e Almoxerifado", "secretariaId": null, "version": 0}
+                ]
+              }
+            }
+        """.trimIndent()
+        val setores = HalCollectionParser.parseList(setorRaw, SetorResponseDto.serializer())
+        assertEquals(1, setores.size)
+        assertEquals("Coordenadoria de Planejamento e Almoxerifado", setores[0].descricao)
+        assertNull(setores[0].secretariaId)
+
+        val fornecedorRaw = """
+            {
+              "_embedded": {
+                "fornecedorResponseList": [
+                  {"id": 1, "razaoSocial": "EMPRESA LTDA", "nomeFantasia": null, "cnpj": "00000000000100", "email": null, "endereco": null, "bairro": null, "version": null}
+                ]
+              }
+            }
+        """.trimIndent()
+        val fornecedores = HalCollectionParser.parseList(fornecedorRaw, FornecedorResponseDto.serializer())
+        assertEquals(1, fornecedores.size)
+        assertEquals("", fornecedores[0].nomeFantasia)
+        assertEquals("", fornecedores[0].email)
+        assertEquals(0L, fornecedores[0].version)
     }
 
     @Test
